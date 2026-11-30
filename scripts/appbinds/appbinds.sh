@@ -35,6 +35,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/../hypr/lib/hypr-apply.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/binds.sh"
 # shellcheck source=lib/mpd-output.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/mpd-output.sh"
+# shellcheck source=../waybar/lib/waybar-reload.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../waybar/lib/waybar-reload.sh"
+# Tożsamość monitorów (selektor desc:, żywa nazwa złącza) — [g] login screen.
+# shellcheck source=scripts/hypr/lib/monitor-id.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../hypr/lib/monitor-id.sh"
 
 # Pliki, w których klawisz może już być zajęty (bindy Super+klawisz archenemy).
 # workspaces-monitors.lua: od 2026-07-17 bindy Super+1..0 są GENEROWANE tam
@@ -436,6 +441,10 @@ warn_if_beta() {
 # ale zielony komunikat pada tylko wtedy, gdy pasek może pokazać zmianę: rice ma
 # moduł, waybar działa i przyjął sygnał (pkill oddaje 1, gdy nie trafił w żaden
 # proces). Inaczej mówimy, co jest zapisane i kiedy będzie to widać.
+# Waybar starszy niż jego config (git pull / [u] pod działającym paskiem) nie
+# zna nowego modułu ani "signal" — RTMIN+N doszedłby do procesu, a pasek by
+# stał (diagnoza 2026-11-19, lib/waybar-reload.sh). Wtedy zamiast sygnału
+# modułu idzie SIGUSR2: waybar wczytuje config od nowa i uruchamia skrypty.
 #   $1 numer sygnału, $2 tekst sukcesu, $3 co zapisano, $4 nazwa modułu
 bar_change_report() {
     local signal="$1" shown_msg="$2" saved_msg="$3" module="$4" rice=""
@@ -444,7 +453,13 @@ bar_change_report() {
         echo -e "  ${YELLOW}Saved: ${saved_msg}. white-blue_beta has no ${module} — it shows after you switch rice (Super+T).${NC}"
     elif ! pgrep -x waybar >/dev/null 2>&1; then
         echo -e "  ${YELLOW}Saved: ${saved_msg}. Waybar is not running — the bar shows it once waybar starts.${NC}"
-    elif ! pkill -RTMIN+"$signal" waybar 2>/dev/null; then
+    elif waybar_config_stale; then
+        if waybar_reload; then
+            echo -e "  ${GREEN}✓ ${shown_msg} (waybar reloaded: its config changed since it started)${NC}"
+        else
+            echo -e "  ${YELLOW}Saved: ${saved_msg}. Waybar still runs an older bar config and did not take the reload signal — it shows after waybar restarts (Super+T or log in again).${NC}"
+        fi
+    elif ! pkill -RTMIN+"$signal" -x waybar 2>/dev/null; then
         echo -e "  ${YELLOW}Saved: ${saved_msg}. Waybar did not take the refresh signal — the bar shows it on its next refresh or after waybar restarts.${NC}"
     else
         echo -e "  ${GREEN}✓ ${shown_msg}${NC}"
@@ -492,6 +507,196 @@ volume_style_menu() {
 
     write_dat "$style_dat" "$target" || return 1
     bar_change_report 10 "Volume bar style: ${target}" "volume bar style ${target}" "volume bar module"
+}
+
+# ─── LOGO W LEWYM BOXIE PASKA (waybar custom/launcher) ───────────────────────
+
+# Aktywny rice bez modułu custom/launcher w configu waybara (dziś white-blue,
+# asia-n-rice, white-blue_beta) — wypisuje jego nazwę. 1 = moduł jest albo nie
+# da się tego ustalić (brak .current_rice albo configu): wtedy nie zgadujemy.
+launcher_missing_rice() {
+    local rice="" cfg
+    [[ -f "$ARCHENEMY_DIR/.current_rice" ]] && rice="$(<"$ARCHENEMY_DIR/.current_rice")"
+    cfg="$ARCHENEMY_DIR/rices/$rice/waybar/config.jsonc"
+    [[ -n "$rice" && "$rice" != */* && -f "$cfg" ]] || return 1
+    grep -q '"custom/launcher"' "$cfg" && return 1
+    printf '%s' "$rice"
+}
+
+# Rice'y z launcherem, z ich configów (nie z ręcznej listy): "crt, tron or yin".
+launcher_rices() {
+    local f list=()
+    for f in "$ARCHENEMY_DIR"/rices/*/waybar/config.jsonc; do
+        grep -q '"custom/launcher"' "$f" 2>/dev/null || continue
+        f="${f%/waybar/config.jsonc}"; list+=("${f##*/}")
+    done
+    (( ${#list[@]} )) || { printf 'a rice with a launcher'; return; }
+    local IFS=,; f="${list[*]}"; f="${f//,/, }"
+    [[ "$f" == *", "* ]] && f="${f%, *} or ${f##*, }"
+    printf '%s' "$f"
+}
+
+# Co dzieje się z wyborem poza sesją (ekran logowania SDDM, menu GRUB-a —
+# install/system-theme-installation.sh). Zielony ✓ pada tylko po ODCZYCIE:
+# usługa roota działa i motyw ekranu logowania ma już oczekiwaną wartość
+# (theme.conf.user jest czytelny dla każdego). Bez usługi: komenda ręczna.
+# Bez instalacji motywów: jedna szara linia, że to opcja.
+#   $1 klucz w theme.conf.user (logo | loginScreen), $2 oczekiwana wartość,
+#   $3 tekst sukcesu
+# SYSTEM_THEME_WAIT: ile sekund czekać na usługę (domyślnie 3) — testy skracają.
+system_theme_report() {
+    local key="$1" expected="$2" shown="$3" sysroot="" conf theme file tries i
+    [[ "${ARCHENEMY_TEST:-}" == 1 ]] && sysroot="${ARCHENEMY_SYSROOT:-}"
+    conf="$sysroot/etc/archenemy/system-theme.conf"
+    if [[ ! -f "$conf" ]]; then
+        echo -e "  ${DIM}Login screen and boot menu are not themed by archenemy (optional: bash ~/archenemy/install/system-theme-installation.sh).${NC}"
+        return 0
+    fi
+    if ! systemctl is-active --quiet archenemy-system-theme.path 2>/dev/null; then
+        echo -e "  ${YELLOW}Login screen and boot menu do not follow by themselves here. Apply: sudo /usr/local/lib/archenemy/system-theme-sync${NC}"
+        return 0
+    fi
+    if ! grep -qx 'SDDM=1' "$conf" 2>/dev/null; then
+        echo -e "  The boot menu follows through the archenemy-system-theme service."
+        return 0
+    fi
+    tries="${SYSTEM_THEME_WAIT:-3}"
+    [[ "$tries" =~ ^[0-9]+$ ]] || tries=3
+    tries=$(( tries * 5 ))
+    for (( i = 0; i <= tries; i++ )); do
+        theme="$(grep -m1 '^Current=' "$sysroot/etc/sddm.conf.d/20-archenemy-theme.conf" 2>/dev/null | cut -d= -f2)"
+        file="$sysroot/usr/share/sddm/themes/$theme/theme.conf.user"
+        if [[ "$theme" == archenemy-* && -r "$file" ]] && grep -qx -- "$key=$expected" "$file"; then
+            echo -e "  ${GREEN}✓ ${shown}${NC}"
+            return 0
+        fi
+        (( i < tries )) && sleep 0.2
+    done
+    echo -e "  ${YELLOW}Saved, but the login screen has not picked it up yet. Check: systemctl status archenemy-system-theme.service${NC}"
+    return 0
+}
+
+# Wybór logo SYSTEMU: glif dystrybucji (domyślnie) albo Æ — w lewym boxie
+# paska, w fastfetchu, na ekranie logowania SDDM i w menu GRUB-a (decyzje
+# właściciela 2026-11-21 i 2026-11-22: jeden wybór zamiast osobnych). Tryb czyta
+# scripts/waybar/launcher-logo.sh mode — ta sama reguła co w pasku (brak
+# pliku albo śmieci = distro). Zapis do data/launcher-logo.dat (nazwa sprzed
+# rozszerzenia; warstwa maszynowa, poza rice'em, więc przeżywa Super+T),
+# potem sygnał 12 = launcher przerysowuje się od razu (bar_change_report).
+# Rice bez launchera: zapis zostaje, ale bez zielonego ✓ dla paska, bo pasek
+# tego rice'a niczego nie pokaże. Ekran logowania i menu startu:
+# system_theme_report.
+launcher_logo_menu() {
+    local dat="$ARCHENEMY_DIR/data/launcher-logo.dat"
+    local cur name sel=0 target label missing=""
+
+    if [[ ! -f "$ARCHENEMY_DIR/scripts/waybar/launcher-logo.sh" ]]; then
+        echo -e "  ${RED}✗ Missing scripts/waybar/launcher-logo.sh — update archenemy ([u]) first.${NC}"
+        return
+    fi
+    cur="$(state_from waybar/launcher-logo.sh mode)"
+    name="$(state_from waybar/launcher-logo.sh distro)"
+    [[ "$cur" == archenemy ]] && sel=1
+
+    echo ""
+    echo -e "  System logo (bar, fastfetch, login screen, boot menu): ${CYAN}${cur:-distro}${NC} · detected distro: ${CYAN}${name:-unknown}${NC}"
+    warn_if_beta "launcher module"
+    if missing="$(launcher_missing_rice)" && [[ "$missing" != white-blue_beta ]]; then
+        echo -e "  ${YELLOW}⚠ ${missing} has no launcher module — the logo shows in $(launcher_rices) (Super+T).${NC}"
+    fi
+    echo -e "    ${BLUE}1${NC}) distro logo     — your distribution's glyph (Arch/Fedora/NixOS, Linux otherwise)"
+    echo -e "    ${BLUE}2${NC}) archenemy logo  — the Æ mark in the rice's colour"
+    echo ""
+    tui_menu_lines "$sel" "distro logo (Arch/Fedora/NixOS glyph)" "archenemy logo (Æ)" \
+        || { echo -e "  ${YELLOW}Cancelled.${NC}"; return; }
+    case "$((TUI_MENU_INDEX+1))" in
+        1) target="distro";    label="distro logo (${name:-unknown})" ;;
+        2) target="archenemy"; label="archenemy logo (Æ)" ;;
+        *) echo -e "  ${RED}✗ Pick 1 or 2.${NC}"; return ;;
+    esac
+
+    write_dat "$dat" "$target" || return 1
+    if missing="$(launcher_missing_rice)" && [[ "$missing" != white-blue_beta ]]; then
+        echo -e "  ${YELLOW}Saved: system logo ${target}. ${missing} has no launcher module — the bar shows it after you switch to $(launcher_rices) (Super+T).${NC}"
+    else
+        bar_change_report 12 "System logo: ${label}" "system logo ${target}" "launcher module"
+    fi
+    # fastfetch: plik logo w warstwie maszynowej zakłada albo usuwa launcher-logo.sh
+    # sync (configi rice'ów mają go jako opcjonalne źródło logo); ✓ po kodzie 0,
+    # który skrypt oddaje dopiero po odczycie pliku.
+    if bash "$ARCHENEMY_DIR/scripts/waybar/launcher-logo.sh" sync 2>/dev/null; then
+        echo -e "  ${GREEN}✓ fastfetch shows the ${target} logo on its next run${NC}"
+    else
+        echo -e "  ${YELLOW}fastfetch keeps its previous logo — could not update data/fastfetch-logo.txt. Retry: bash ~/archenemy/scripts/waybar/launcher-logo.sh sync${NC}"
+    fi
+    system_theme_report logo "$target" "Login screen and boot menu use the ${target} logo"
+}
+
+# ─── MONITOR EKRANU LOGOWANIA (SDDM) ─────────────────────────────────────────
+
+# Wybór z pliku: nazwa złącza albo primary (brak pliku i śmieci = primary).
+login_screen_current() {
+    local dat="$ARCHENEMY_DIR/data/login-screen.dat" cur=""
+    [[ -f "$dat" && -r "$dat" ]] && { IFS= read -r cur < "$dat"; } 2>/dev/null
+    cur="${cur//[[:space:]]/}"
+    [[ "$cur" =~ ^[A-Za-z][A-Za-z0-9-]{0,31}$ ]] || cur=primary
+    printf '%s' "$cur"
+}
+
+# Na którym monitorze stoi formularz logowania (decyzja właściciela
+# 2026-11-22). Domyślnie monitor główny archenemy; zmiana tylko tutaj.
+# Lista z data/monitors/*.dat (te same monitory co [n] monitors), nazwa
+# złącza żywa, gdy monitor jest teraz podłączony. Zapis do
+# data/login-screen.dat: primary albo nazwa złącza. Motyw ekranu logowania
+# dopasowuje nazwę z zapasem (src/system-theme/sddm/components/Seat.qml):
+# wybrany, ale odpięty monitor = formularz na monitorze głównym.
+login_screen_menu() {
+    local dat="$ARCHENEMY_DIR/data/login-screen.dat"
+    local cur f name role desc live shown label target expected primary_name="" primary_stored="" sel=0 i
+    local -a values=(primary) labels=()
+    cur="$(login_screen_current)"
+    for f in "$ARCHENEMY_DIR"/data/monitors/*.dat; do
+        [[ -f "$f" ]] || continue
+        name="$(grep -m1 '^MONITOR=' "$f" | cut -d= -f2-)"
+        role="$(grep -m1 '^ROLE=' "$f" | cut -d= -f2-)"
+        desc="$(grep -m1 '^DESCRIPTION=' "$f" | cut -d= -f2-)"
+        [[ "$name" =~ ^[A-Za-z][A-Za-z0-9-]{0,31}$ ]] || continue
+        live="$(monitor_live_name "$(monitor_selector_from_dat "$f")" 2>/dev/null)"
+        [[ "$live" =~ ^[A-Za-z][A-Za-z0-9-]{0,31}$ ]] || live=""
+        shown="${live:-$name}"
+        desc="${desc//[[:cntrl:]]/}"
+        label="$shown"
+        [[ -n "$desc" ]] && label+="  ${desc:0:36}"
+        if [[ -n "$live" ]]; then label+="  · connected"; else label+="  · not connected"; fi
+        if [[ "$role" == primary ]]; then label+="  · primary"; primary_name="$shown"; primary_stored="$name"; fi
+        values+=("$shown"); labels+=("$label")
+    done
+    labels=("primary monitor (default${primary_name:+, now $primary_name})" "${labels[@]}")
+    for i in "${!values[@]}"; do
+        [[ "${values[$i],,}" == "${cur,,}" ]] && sel=$i
+    done
+
+    echo ""
+    echo -e "  Login screen monitor: ${CYAN}${cur}${NC}"
+    echo -e "  The login form shows on one monitor; the others show only the wallpaper."
+    echo -e "  A chosen monitor that is not connected falls back to the primary monitor."
+    (( ${#values[@]} == 1 )) && echo -e "  ${YELLOW}No monitors saved yet (data/monitors) — set them up in [n] monitors first.${NC}"
+    for i in "${!labels[@]}"; do
+        echo -e "    ${BLUE}$(( i + 1 ))${NC}) ${labels[$i]}"
+    done
+    echo ""
+    tui_menu_lines "$sel" "${labels[@]}" \
+        || { echo -e "  ${YELLOW}Cancelled.${NC}"; return; }
+    target="${values[$TUI_MENU_INDEX]}"
+    label="${labels[$TUI_MENU_INDEX]}"
+
+    write_dat "$dat" "$target" || return 1
+    echo -e "  Saved: login screen on ${CYAN}${label%%  *}${NC}"
+    # Dla „primary” skrypt roota zapisuje do motywu nazwę złącza z pliku
+    # monitora (MONITOR=), nie żywą — ✓ musi szukać tej samej wartości.
+    expected="$target"
+    [[ "$target" == primary ]] && expected="$primary_stored"
+    system_theme_report loginScreen "$expected" "The login screen now uses ${label%%  *}"
 }
 
 # ─── WYJŚCIE AUDIO mpd (pipewire / alsa) ─────────────────────────────────────
@@ -569,10 +774,10 @@ mpd_output_menu() {
             msg="$(apply_mpd_output pipewire "" "$prev_state")"; rc=$?
             if (( rc != 1 )); then
                 echo -e "  ${GREEN}✓ mpd output: pipewire (restored)${NC}"
-                notify-send "archenemy" "mpd: ALSA $hw failed — output restored to pipewire." 2>/dev/null
+                notify-send -a archenemy "archenemy" "mpd: ALSA $hw failed — output restored to pipewire." 2>/dev/null
             else
                 echo -e "  ${RED}✗ Rollback failed too: ${msg}${NC}"
-                notify-send -u critical "archenemy" "mpd: ALSA failed and pipewire rollback failed — see journalctl --user -u mpd" 2>/dev/null
+                notify-send -a archenemy -u critical "archenemy" "mpd: ALSA failed and pipewire rollback failed — see journalctl --user -u mpd" 2>/dev/null
             fi
             ;;
         ""|$'\e') echo -e "  ${YELLOW}Cancelled.${NC}" ;;
@@ -879,21 +1084,37 @@ keyboard_layouts_menu() {
 
 # Zrzut do pliku w katalogu domowym i podgląd. Skrypty tylko czytają system; plik
 # zostaje, bo diagnozę porównuje się przed i po zmianie.
+# Trzeci argument „status” (gaming-diag, D9): skrypt podaje kompletność kodem
+# i ostatnią linią „diagnosis: …” — ✓ Saved tylko przy 0 + complete, ⚠ przy
+# 2 + jawnym „partial; not checked: …”; inny kod albo brak znacznika = ✗ (plik
+# zostaje, ale bez „Saved”). workspace-diag nie ma takiego kontraktu (jego kod
+# wyjścia zależy od ostatniego grep), więc zostaje dawne zachowanie.
 run_diag_dump() {
-    local script="$ARCHENEMY_DIR/scripts/hypr/$1" name="$2" out
+    local script="$ARCHENEMY_DIR/scripts/hypr/$1" name="$2" out rc marker
     if [[ ! -f "$script" ]]; then
         echo -e "  ${RED}✗ Missing ${script} — update archenemy ([u]).${NC}"
         return
     fi
     out="$HOME/archenemy-diag-${name}-$(date +%Y%m%d-%H%M%S).txt"
-    bash "$script" > "$out" 2>&1
+    bash "$script" > "$out" 2>&1; rc=$?
     if [[ ! -s "$out" ]]; then
         rm -f "$out"
         echo -e "  ${RED}✗ ${1} produced no output.${NC}"
         return
     fi
     if command -v less &>/dev/null; then less -R "$out"; else cat "$out"; fi
-    echo -e "  ${GREEN}✓ Saved to ${out}${NC}"
+    if [[ "${3:-}" == status ]]; then
+        marker="$(tail -n 1 "$out")"
+        if [[ $rc == 0 && "$marker" == "diagnosis: complete" ]]; then
+            echo -e "  ${GREEN}✓ Saved to ${out}${NC}"
+        elif [[ $rc == 2 && "$marker" =~ ^diagnosis:\ partial\;\ not\ checked:\ ([a-z0-9, -]+)$ ]]; then
+            echo -e "  ${YELLOW}⚠ Saved to ${out} — partial diagnosis, not checked: ${BASH_REMATCH[1]} (see the end of the file).${NC}"
+        else
+            echo -e "  ${RED}✗ ${1} did not finish (exit code ${rc}); its incomplete output is in ${out}.${NC}"
+        fi
+    else
+        echo -e "  ${GREEN}✓ Saved to ${out}${NC}"
+    fi
     echo -e "  ${YELLOW}  It lists your hardware, including monitor serial numbers; keep it private.${NC}"
 }
 
@@ -920,7 +1141,7 @@ diagnostics_menu() {
             fi
             ;;
         2) run_diag_dump workspace-diag.sh workspaces ;;
-        3) run_diag_dump gaming-diag.sh gaming ;;
+        3) run_diag_dump gaming-diag.sh gaming status ;;
         ""|$'\e') echo -e "  ${YELLOW}Cancelled.${NC}" ;;
         *) echo -e "  ${RED}✗ Pick 1, 2 or 3.${NC}" ;;
     esac
@@ -932,14 +1153,14 @@ diagnostics_menu() {
 # zaznaczenie, Enter otwiera, litera otwiera od razu. Stan i podgląd liczone raz
 # i trzymane do następnej akcji, żeby strzałki nie uruchamiały pactl ani hyprctl.
 
-MENU_KEYS=(a e d s w n k m v t c f p o h i u)
+MENU_KEYS=(a e d s w n k m v t c f p o l g h i u)
 declare -A MENU_LABEL=(
     [a]="add bind" [e]="edit bind" [d]="remove bind" [s]="all shortcuts"
     [w]="workspaces" [n]="monitors" [k]="keyboard" [m]="mouse"
     [v]="volume bar" [t]="timer" [c]="terminal" [f]="fonts" [p]="autostart" [o]="audio"
-    [h]="shell" [i]="diagnostics" [u]="update archenemy"
+    [l]="system logo" [g]="login screen" [h]="shell" [i]="diagnostics" [u]="update archenemy"
 )
-declare -A MENU_GROUP=([a]="Binds" [w]="Desktop" [v]="Bar" [p]="Apps" [h]="System")
+declare -A MENU_GROUP=([a]="Binds" [w]="Desktop" [v]="Bar" [p]="Apps" [l]="System")
 declare -A MENU_STATE=() MENU_PREVIEW=()
 MENU_SEL=0
 MENU_LEFT=48            # szerokość listy
@@ -984,6 +1205,8 @@ item_state() {
         k) state_from hypr/keyboard-layouts.sh show ;;
         m) state_from hypr/mouse-settings.sh summary ;;
         v) volume_style_current ;;
+        l) state_from waybar/launcher-logo.sh mode ;;
+        g) login_screen_current ;;
         t) state_timer ;;
         c) state_from appbinds/terminal-settings.sh summary ;;
         f) state_from appbinds/font-settings.sh summary ;;
@@ -1049,6 +1272,14 @@ build_preview() {
            pvw "Speed, DPI, polling rate, acceleration, scrolling, left-handed." ;;
         v) cur="$(volume_style_current)"; pvw "Now: $cur."; pv ""
            pv "line   ━━━━━━────"; pv "ticks  ▮▮▮▮▮▮▯▯▯▯"; pv "solid  ▬▬▬▬▬▬▬▬────" ;;
+        l) cur="$(state_from waybar/launcher-logo.sh mode)"
+           pvw "One logo for the bar, fastfetch, the login screen and the boot menu. Now: ${cur:-unknown}."; pv ""
+           pv "1  distro logo"; pvd "   Arch/Fedora/NixOS glyph"
+           pvd "   detected: $(state_from waybar/launcher-logo.sh distro)"
+           pv "2  archenemy logo (Æ)"; pv ""
+           pvw "Stays the same when you switch rice." ;;
+        g) pvw "Which monitor shows the login form. Now: ${MENU_STATE[g]:-primary}."; pv ""
+           pvw "Default: the primary monitor. A chosen monitor that is not connected falls back to the primary one." ;;
         t) pvw "Countdown on the bar. Now: ${MENU_STATE[t]:-unknown}."; pv ""
            pvw "Turn it on or off, set the default minutes and the text colour." ;;
         c) pvw "Copy selected text to the clipboard. Now: ${MENU_STATE[c]:-unknown}."; pv ""
@@ -1194,6 +1425,8 @@ run_item() {
         w) workspace_mode_menu ;;
         k) keyboard_layouts_menu ;;
         v) volume_style_menu ;;
+        l) launcher_logo_menu ;;
+        g) login_screen_menu ;;
         t) timer_menu ;;
         o) audio_menu ;;
         i) diagnostics_menu ;;
@@ -1232,7 +1465,7 @@ while :; do
     esac
     choice="${choice,,}"
     case "$choice" in
-        a|e|d|s|w|n|k|m|v|t|c|f|p|o|h|i|u) ;;
+        a|e|d|s|w|n|k|m|v|l|g|t|c|f|p|o|h|i|u) ;;
         *) continue ;;
     esac
     for i in "${!MENU_KEYS[@]}"; do

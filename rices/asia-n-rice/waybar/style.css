@@ -128,6 +128,7 @@ window#waybar.solo  #window {
 #temperature,
 #custom-volumebar,
 #custom-bluetooth,
+#custom-dnd,
 #network,
 #battery,
 #tray,
@@ -151,6 +152,7 @@ window#waybar.solo  #window {
 #temperature:hover,
 #custom-volumebar:hover,
 #custom-bluetooth:hover,
+#custom-dnd:hover,
 #network:hover,
 #battery:hover,
 #custom-profileswitcher:hover,
@@ -158,6 +160,11 @@ window#waybar.solo  #window {
     color: #5c5c5c;
 }
 
+/* Stany wyłączone/wyciszone — wyciszony mikrofon (micmute.sh, klasa
+   muted) i głośność, wyłączony Bluetooth, włączone „nie przeszkadzać” —
+   mają JEDEN kolor przygaszenia rice'a (#888888, jak #custom-bluetooth.disabled);
+   pilnuje tests/waybar-dimmed.sh. */
+#custom-micmute.muted,
 #custom-volumebar.muted {
     color: #888888;
 }
@@ -219,3 +226,10 @@ tooltip label {
     border: none;
     box-shadow: none;
 }
+
+/* Dzwonek DND (scripts/waybar/dnd.sh): włączone „nie przeszkadzać” (glif
+   przekreślonego dzwonka) i mako niedziałające = przygaszony jak wyłączony
+   Bluetooth — tryb wyciszenia wygląda jak inne wyłączone stany, nie jak
+   akcent (właściciel 2026-11-24). */
+#custom-dnd.dnd { color: #888888; }
+#custom-dnd.unavailable { color: #888888; }

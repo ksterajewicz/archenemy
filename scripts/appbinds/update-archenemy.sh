@@ -23,8 +23,22 @@ ARCHENEMY_DIR="$HOME/archenemy"
 
 # shellcheck source=lib/tui.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/tui.sh"
+# shellcheck source=../waybar/lib/waybar-reload.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../waybar/lib/waybar-reload.sh"
 
 pause() { read -rp "  Press Enter to go back..." _; }
+
+# Platforma (D8): ta sama pkg_route co instalator — od niej zależy, co
+# obiecujemy o install.sh. Arch i pochodne: dotychczasowe teksty i zakres
+# ostrzeżenia (install/, packages/); NixOS dokłada nix/ (deklaracje pakietów).
+UPD_ROUTE=""
+# shellcheck source=../../install/lib/pkg.sh
+if [[ -r "$(dirname "${BASH_SOURCE[0]}")/../../install/lib/pkg.sh" ]] \
+        && source "$(dirname "${BASH_SOURCE[0]}")/../../install/lib/pkg.sh" && pkg_route 2>/dev/null; then
+    UPD_ROUTE="$PKG_ROUTE"
+fi
+RISKY_PATHS=(install/ packages/)
+[[ "$UPD_ROUTE" == nixos ]] && RISKY_PATHS+=(nix/)
 
 clear
 tui_header "update archenemy"
@@ -85,7 +99,7 @@ else
     new_log="$(git -C "$ARCHENEMY_DIR" log --oneline --no-decorate -n 30 "HEAD..origin/$target" 2>/dev/null)"
     sed 's/^/    /' <<< "$new_log"
     (( new_count > 30 )) && echo "    … and $((new_count - 30)) more"
-    risky="$(git -C "$ARCHENEMY_DIR" diff --name-only "HEAD...origin/$target" -- install/ packages/ 2>/dev/null)"
+    risky="$(git -C "$ARCHENEMY_DIR" diff --name-only "HEAD...origin/$target" -- "${RISKY_PATHS[@]}" 2>/dev/null)"
     if [[ -n "$risky" ]]; then
         echo -e "  ${YELLOW}⚠ This update changes the installer or package lists — review before running install.sh:${NC}"
         head -n 20 <<< "$risky" | sed 's/^/    /'
@@ -189,6 +203,28 @@ fi
 if [[ -n "$old_head" && "$(git -C "$ARCHENEMY_DIR" rev-parse --short=7 HEAD 2>/dev/null)" != "$old_head" ]]; then
     echo -e "  To go back: git switch --detach ${old_head}   (run in ~/archenemy)"
 fi
+# Pasek: działający waybar nie czyta configu ponownie (lib/waybar-reload.sh),
+# więc po pullu, który zmienił config rice'a albo skrypty modułów
+# (scripts/waybar — moduły z samym "signal" uruchamiają je raz), przeładuj go
+# od razu (SIGUSR2). Bez tego nowy moduł albo sygnał nie istnieje aż do
+# restartu waybara — u właściciela: do restartu sprzętu (2026-11-19).
+if pgrep -x waybar >/dev/null 2>&1; then
+    bar_scripts=""
+    [[ -n "$old_head" ]] && bar_scripts="$(git -C "$ARCHENEMY_DIR" diff --name-only "$old_head" HEAD -- scripts/waybar 2>/dev/null)"
+    if waybar_config_stale || [[ -n "$bar_scripts" ]]; then
+        if waybar_reload; then
+            echo -e "  ${GREEN}✓ Waybar reloaded — the bar uses the updated config.${NC}"
+        else
+            echo -e "  ${YELLOW}⚠ Waybar did not take the reload signal — the bar keeps the old config until waybar restarts (Super+T or log in again).${NC}"
+        fi
+    fi
+fi
+# Logo fastfetcha idzie za „system logo”: plik w warstwie maszynowej bywa
+# nieaktualny po pullu (nowy znak) albo nie istnieje u kogoś, kto wybrał logo
+# przed 2026-11-22. Cicho, bez sudo; porażka nie zatrzymuje aktualizacji.
+if [[ -f "$ARCHENEMY_DIR/scripts/waybar/launcher-logo.sh" ]]; then
+    bash "$ARCHENEMY_DIR/scripts/waybar/launcher-logo.sh" sync 2>/dev/null || true
+fi
 echo ""
 echo -e "  Your settings (binds, autostart, rice, monitors, volume...) are outside"
 echo -e "  git — ${GREEN}they stay unchanged${NC}."
@@ -209,14 +245,90 @@ if [[ -n "$old_head" && "$(git -C "$ARCHENEMY_DIR" rev-parse --short=7 HEAD 2>/d
     [[ "${removed:-0}" -gt 0 ]] && summary+="$(plural "$removed" commit) rolled back, "
     echo -e "  This update: ${summary}${stat:-no file changes}."
     if [[ -n "$risky" ]]; then
-        echo -e "  ${YELLOW}⚠ install/ or packages/ changed ($(plural "$(grep -c . <<< "$risky")" file)) — review before running install.sh:${NC}"
-        echo -e "    git -C ~/archenemy diff ${old_head} HEAD -- install packages"
+        if [[ "$UPD_ROUTE" == nixos ]]; then
+            echo -e "  ${YELLOW}⚠ install/, packages/ or nix/ changed ($(plural "$(grep -c . <<< "$risky")" file)) — review before running install.sh or rebuilding:${NC}"
+            echo -e "    git -C ~/archenemy diff ${old_head} HEAD -- install packages nix"
+        else
+            echo -e "  ${YELLOW}⚠ install/ or packages/ changed ($(plural "$(grep -c . <<< "$risky")" file)) — review before running install.sh:${NC}"
+            echo -e "    git -C ~/archenemy diff ${old_head} HEAD -- install packages"
+        fi
+    fi
+    # Motywy ekranu logowania i menu startu to KOPIE w systemie (pliki roota):
+    # po pullu, który zmienił ich źródła, zostają stare aż do ponownego biegu
+    # pomocnika. Tylko gdy motywy są zainstalowane (ustawienia roota istnieją).
+    theme_sysroot=""
+    [[ "${ARCHENEMY_TEST:-}" == 1 ]] && theme_sysroot="${ARCHENEMY_SYSROOT:-}"
+    if [[ -f "$theme_sysroot/etc/archenemy/system-theme.conf" ]] \
+        && [[ -n "$(git -C "$ARCHENEMY_DIR" diff --name-only "$old_head" HEAD -- src/system-theme 'rices/*/system-theme.conf' install/system-theme-installation.sh 2>/dev/null)" ]]; then
+        echo -e "  ${YELLOW}⚠ Login screen / boot menu themes changed — the copies in the system are older. Refresh them:${NC}"
+        echo -e "    bash ~/archenemy/install/system-theme-installation.sh"
+    fi
+    # flux-wall (animowana tapeta) to jedyny komponent KOMPILOWANY: po pullu,
+    # który zmienił jego źródła, dalej działa stara binarka — a nowe shadery
+    # liczą już na nową (uniformy, skala widma), więc animacja wygląda inaczej
+    # niż powinna albo nie startuje (zostaje sama tapeta hyprpapera). Dotąd
+    # mówił o tym tylko ręczny `flux-wall.sh doctor` (audyt 2026-11-24, U6).
+    # Tylko gdy binarka istnieje (kto jej nie zbudował, nie używa animacji;
+    # buduje ją install.sh [9.6]). Budowanie idzie w ~/archenemy, bez sudo —
+    # ten sam poziom zaufania co skrypty z tego samego pulla, stąd domyślnie
+    # TAK. Sukces = odczytany stan: żadne źródło nie jest nowsze od binarki;
+    # restart animacji potwierdza pierwsza klatka (kod 0 z `flux-wall.sh start`).
+    fw_dir="$ARCHENEMY_DIR/src/flux-wall"
+    fw_wrap="$ARCHENEMY_DIR/scripts/wallpapers/flux-wall.sh"
+    if [[ -x "$fw_dir/build/flux-wall" ]]; then
+        fw_src="$(git -C "$ARCHENEMY_DIR" diff --name-only "$old_head" HEAD -- 'src/flux-wall/*.c' 'src/flux-wall/*.h' \
+            src/flux-wall/Makefile src/flux-wall/protocols 2>/dev/null)"
+        fw_shaders="$(git -C "$ARCHENEMY_DIR" diff --name-only "$old_head" HEAD -- 'src/flux-wall/shaders/*.frag' \
+            'src/flux-wall/shaders/*.glsl' 2>/dev/null)"
+        fw_restart=0
+        if [[ -n "$fw_src" ]]; then
+            echo -e "  ${YELLOW}⚠ The animated wallpaper (flux-wall) has new sources — the built program is older; animations may look wrong or not start until it is rebuilt.${NC}"
+            if ! command -v make >/dev/null 2>&1; then
+                echo -e "  ${YELLOW}  make is not installed — rebuild later: make -C ~/archenemy/src/flux-wall${NC}"
+            elif confirm "Rebuild flux-wall now? It compiles inside ~/archenemy, no sudo." Y; then
+                fw_log="$(mktemp 2>/dev/null)" || fw_log=/dev/null
+                echo -e "  ${CYAN}→ Building flux-wall...${NC}"
+                if make -C "$fw_dir" >"$fw_log" 2>&1 && [[ -x "$fw_dir/build/flux-wall" ]] \
+                    && [[ -z "$(find "$fw_dir" -maxdepth 1 \( -name '*.c' -o -name '*.h' \) -newer "$fw_dir/build/flux-wall" 2>/dev/null)" ]]; then
+                    echo -e "  ${GREEN}✓ flux-wall rebuilt.${NC}"
+                    fw_restart=1
+                else
+                    echo -e "  ${RED}✗ flux-wall build failed — the old program stays in use. Last lines:${NC}"
+                    tail -n 5 "$fw_log" 2>/dev/null | sed 's/^/    /'
+                    echo -e "    Try again: make -C ~/archenemy/src/flux-wall"
+                fi
+                [[ "$fw_log" == /dev/null ]] || rm -f "$fw_log"
+            else
+                echo -e "  Later: make -C ~/archenemy/src/flux-wall && bash ~/archenemy/scripts/wallpapers/flux-wall.sh start"
+            fi
+        elif [[ -n "$fw_shaders" ]]; then
+            fw_restart=1                 # same shadery: binarka aktualna, wystarczy wczytać je od nowa
+        fi
+        # Restart tylko działającej animacji (czyta shader raz, przy starcie).
+        if (( fw_restart )) && pgrep -x flux-wall >/dev/null 2>&1 && [[ -f "$fw_wrap" ]]; then
+            if bash "$fw_wrap" start >/dev/null 2>&1; then
+                echo -e "  ${GREEN}✓ Animation restarted with the updated flux-wall.${NC}"
+            else
+                echo -e "  ${YELLOW}⚠ The animation did not confirm its first frame after the restart — check: bash ~/archenemy/scripts/wallpapers/flux-wall.sh doctor${NC}"
+            fi
+        fi
     fi
 fi
 # Domyślnie NIE (K4, audyt bezpieczeństwa 2026-11-14): instalator pochodzi
 # z kodu pobranego przed chwilą i woła sudo — jeden Enter nie może go
 # uruchomić. Przypomnienie o zaległym biegu daje machine-layer-check.sh.
-if confirm "Run install.sh now to regenerate machine files? It will ask for sudo." N; then
+# Zgoda na aktualizację ≠ zgoda na instalator ani na dodatkowe repozytoria:
+# tekst mówi, co instalator zrobi na tej platformie; dodatkowe źródła Fedory
+# (COPR, Brave) i tak pytają osobno w install.sh.
+case "$UPD_ROUTE" in
+    arch)   install_q="Run install.sh now to regenerate machine files? It will ask for sudo." ;;
+    fedora) install_q="Run install.sh now to regenerate machine files? It will ask for sudo (dnf); extra repositories are asked about separately." ;;
+    nixos)  install_q="Run install.sh now to regenerate machine files? On NixOS it installs nothing and does not use sudo; packages go into your configuration." ;;
+    *)      install_q="" ;;
+esac
+if [[ -z "$install_q" ]]; then
+    echo -e "  ${YELLOW}install.sh supports Arch Linux, Fedora and NixOS only — it would refuse this distribution, so it is not offered here.${NC}"
+elif confirm "$install_q" N; then
     # -f, nie -x: uruchamiamy przez `bash`, bit wykonywania nie jest potrzebny
     # (brak bitu w indeksie gita blokował tu instalację — audyt 2026-09-23).
     if [[ -f "$ARCHENEMY_DIR/install/install.sh" ]]; then

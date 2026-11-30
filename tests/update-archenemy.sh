@@ -34,7 +34,34 @@ export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export HOME="$T/home"
 A="$HOME/archenemy"
+# Platforma jawnie (D8): Arch, chyba że scenariusz poda inny os-release.
+mkdir -p "$T/os"
+printf 'ID=arch\n' > "$T/os/arch"; printf 'ID=endeavouros\nID_LIKE=arch\n' > "$T/os/endeavouros"
+printf 'ID=fedora\nVERSION_ID=44\n' > "$T/os/fedora"; printf 'ID=nixos\n' > "$T/os/nixos"; printf 'ID=ubuntu\n' > "$T/os/ubuntu"
+export ARCHENEMY_TEST=1 ARCHENEMY_OS_RELEASE="$T/os/arch"
 g() { git -C "$1" "${@:2}" >/dev/null 2>&1; }
+# Atrapy procesów dla WSZYSTKICH scenariuszy: aktualizator przeładowuje
+# waybara (pkill -USR2), więc test nie może trafić w prawdziwy pasek. Waybar
+# „żyje” (pid 4242) tylko z plikiem $T/waybar-alive; czas jego życia daje
+# $T/waybar-etimes (domyślnie doba); $T/pkill-fails = sygnał nie dochodzi.
+mkdir -p "$T/bin"
+cat > "$T/bin/pgrep" <<EOS
+#!/usr/bin/env bash
+[[ "\$*" == *waybar* && -f "$T/waybar-alive" ]] && echo 4242
+EOS
+cat > "$T/bin/pkill" <<EOS
+#!/usr/bin/env bash
+echo "pkill \$*" >> "$T/proc.log"
+[[ -f "$T/waybar-alive" && ! -f "$T/pkill-fails" ]]
+EOS
+cat > "$T/bin/ps" <<EOS
+#!/usr/bin/env bash
+if [[ "\$*" == "-o etimes= -p 4242" ]]; then cat "$T/waybar-etimes" 2>/dev/null || echo 86400; exit 0; fi
+exec "$(command -v ps)" "\$@"
+EOS
+chmod +x "$T/bin/"*
+export PATH="$T/bin:$PATH"
+unset XDG_CONFIG_HOME
 
 # ─── origin: main (stary) ← dev (nowszy o 2 commity) ─────────────────────────
 S="$T/seed"
@@ -55,6 +82,7 @@ fresh_clone() {   # fresh_clone <gałąź>
 upstream_commit() {   # upstream_commit <gałąź> <plik> <treść> — nowy commit na origin
     local w="$T/w"
     rm -rf "$w"; git clone -q -b "$1" "$T/origin.git" "$w"
+    mkdir -p "$(dirname "$w/$2")"
     echo "$3" > "$w/$2"; g "$w" add -A; g "$w" commit -m "up-$3"; g "$w" push origin "$1"
 }
 run_upd() {   # run_upd <klawisze> — stdin: wybór gałęzi, odpowiedzi, Entery
@@ -274,6 +302,173 @@ fresh_clone dev
 check "install.sh w klonie jest 100644"        '[[ ! -x "$A/install/install.sh" ]]'
 out=$(run_upd '1y\n')
 check "instalator uruchomiony"                 '[[ "$out" == *INSTALL-RAN* ]]'
+
+# D8: porada o instalatorze i zakres ostrzeżenia zależą od pkg_route (os-release),
+# nie od zmiennych odziedziczonych po instalatorze. Arch: teksty i zakres bez zmian.
+echo "== D8: platformy (Arch, EndeavourOS, Fedora, NixOS, Ubuntu)"
+upd_os() {   # upd_os <os> <klawisze> — bieg aktualizatora z danym os-release
+    printf '%b' "$2" | ARCHENEMY_OS_RELEASE="$T/os/$1" PLATFORM=arch PKG_ROUTE=arch bash "${UPDV:-$UPD}" 2>&1
+}
+fresh_clone dev
+upstream_commit dev nix/packages.nix d8-nix
+snapA="$T/snap-d8"; rm -rf "$snapA"; cp -a "$A" "$snapA"
+out=$(upd_os nixos '1n\n'); pre=$(before_question)
+check "NixOS: zmiana nix/ ostrzega przed pull i nad pytaniem" '[[ "$out" == *"⚠ This update changes the installer or package lists"* && "$out" == *"nix/packages.nix"* && "$pre" == *"install/, packages/ or nix/ changed (1 file)"* && "$pre" == *"-- install packages nix"* ]]'
+check "NixOS: pytanie bez obietnicy sudo, domyślnie N" '[[ "$out" == *"On NixOS it installs nothing and does not use sudo"* && "$out" != *"will ask for sudo"* && "$out" == *"[y/N]"* && "$out" != *INSTALL-RAN* ]]'
+rm -rf "$A"; cp -a "$snapA" "$A"
+out=$(upd_os arch '1n\n')
+check "Arch: nix/ poza zakresem ostrzeżenia (jak przed D8), pytanie o sudo" '[[ "$out" != *"changes the installer"* && "$out" == *"It will ask for sudo."* ]]'
+arch_out="$out"
+rm -rf "$A"; cp -a "$snapA" "$A"
+out=$(upd_os endeavouros '1n\n')
+check "EndeavourOS = Arch (całe wyjście)" '[[ "$out" == "$arch_out" ]]'
+rm -rf "$A"; cp -a "$snapA" "$A"
+out=$(upd_os fedora '1n\n')
+check "Fedora: sudo przez dnf, dodatkowe repozytoria osobno" '[[ "$out" == *"It will ask for sudo (dnf); extra repositories are asked about separately."* && "$out" != *"or nix/"* ]]'
+rm -rf "$A"; cp -a "$snapA" "$A"
+out=$(upd_os ubuntu '1y\n')
+check "Ubuntu: instalator nie oferowany, „y” go nie uruchamia" '[[ "$out" == *"install.sh supports Arch Linux, Fedora and NixOS only"* && "$out" != *"Run install.sh now"* && "$out" != *INSTALL-RAN* ]]'
+check "Ubuntu: aktualizacja i tak udana" '[[ "$out" == *"✓ Updated"* ]]'
+
+echo "== pasek po aktualizacji: waybar na starym configu dostaje SIGUSR2"
+# ~/.config/waybar jak po lib/switch-rice.sh: link do rice'a w klonie. Pull
+# zmienia config.jsonc → mtime nowszy niż start waybara → reload.
+# Config paska śledzony w origin (jak w repo), inaczej pull odmówi nadpisania.
+upstream_commit dev rices/crt/waybar/config.jsonc wb-base
+wb_setup() {   # wb_setup — świeży klon, link paska, żywy waybar od godziny
+    fresh_clone dev
+    mkdir -p "$HOME/.config"
+    ln -sfn "$A/rices/crt/waybar" "$HOME/.config/waybar"
+    touch -d '-2 hours' "$A/rices/crt/waybar/config.jsonc"
+    touch "$T/waybar-alive"; echo 3600 > "$T/waybar-etimes"; : > "$T/proc.log"
+}
+wb_setup
+upstream_commit dev rices/crt/waybar/config.jsonc wb-config
+out=$(run_upd '1n\n')
+check "config paska zmieniony: SIGUSR2 i ✓ reload" '[[ "$out" == *"✓ Updated"* && "$out" == *"✓ Waybar reloaded — the bar uses the updated config."* ]] && grep -q "^pkill -USR2 -x waybar" "$T/proc.log"'
+wb_setup
+upstream_commit dev scripts/waybar/x.sh wb-script
+out=$(run_upd '1n\n')
+check "skrypt modułu zmieniony (config nie): też reload" '[[ "$out" == *"✓ Waybar reloaded"* ]] && grep -q "^pkill -USR2 -x waybar" "$T/proc.log"'
+wb_setup
+upstream_commit dev f.txt wb-inne
+out=$(run_upd '1n\n')
+check "pasek bez zmian: bez sygnału i bez komunikatu" '[[ "$out" == *"✓ Updated"* && "$out" != *"Waybar"* ]] && ! grep -q "pkill" "$T/proc.log"'
+wb_setup; touch "$T/pkill-fails"
+upstream_commit dev rices/crt/waybar/config.jsonc wb-fail
+out=$(run_upd '1n\n'); rm -f "$T/pkill-fails"
+check "reload nie doszedł: ⚠ zamiast ✓" '[[ "$out" == *"⚠ Waybar did not take the reload signal"* && "$out" != *"✓ Waybar reloaded"* ]]'
+wb_setup; rm -f "$T/waybar-alive"
+upstream_commit dev rices/crt/waybar/config.jsonc wb-dead
+out=$(run_upd '1n\n')
+check "waybar nie działa: bez sygnału i bez komunikatu" '[[ "$out" == *"✓ Updated"* && "$out" != *"Waybar"* ]] && ! grep -q "pkill" "$T/proc.log"'
+rm -rf "$HOME/.config/waybar" "$T/waybar-etimes"
+
+# flux-wall jest kompilowany: po pullu, który zmienił jego źródła, działa
+# stara binarka (audyt 2026-11-24, U6 — aktualizator nie mówił o tym nic).
+# Atrapy: `make` w PATH (buduje „binarkę” albo pada przy $T/make-fails),
+# wrapper flux-wall.sh śledzony w origin (zapisuje wywołanie, kod z $T/fw-rc),
+# pgrep widzi flux-walla tylko z plikiem $T/flux-alive.
+echo "== flux-wall: zmienione źródła → propozycja przebudowy i restart animacji"
+cat > "$T/bin/make" <<EOS
+#!/usr/bin/env bash
+echo "make \$*" >> "$T/make.log"
+[[ "\$1" == -C ]] || exit 2
+if [[ -f "$T/make-fails" ]]; then echo "main.c:1: error: atrapa" >&2; exit 2; fi
+mkdir -p "\$2/build"; printf '#!/bin/sh\n' > "\$2/build/flux-wall"; chmod +x "\$2/build/flux-wall"
+EOS
+cat > "$T/bin/pgrep" <<EOS
+#!/usr/bin/env bash
+[[ "\$*" == *waybar* && -f "$T/waybar-alive" ]] && { echo 4242; exit 0; }
+[[ "\$*" == "-x flux-wall" && -f "$T/flux-alive" ]] && { echo 4343; exit 0; }
+exit 1
+EOS
+chmod +x "$T/bin/make" "$T/bin/pgrep"
+fw_seed="$T/fw-seed"; rm -rf "$fw_seed"; git clone -q -b dev "$T/origin.git" "$fw_seed"
+mkdir -p "$fw_seed/src/flux-wall/shaders" "$fw_seed/scripts/wallpapers"
+echo 'int main(void){return 0;}' > "$fw_seed/src/flux-wall/main.c"
+echo 'void main(){}' > "$fw_seed/src/flux-wall/shaders/a.frag"
+printf '#!/usr/bin/env bash\necho "wrapper $*" >> "%s"\nexit "$(cat "%s" 2>/dev/null || echo 0)"\n' "$T/fw.log" "$T/fw-rc" \
+    > "$fw_seed/scripts/wallpapers/flux-wall.sh"
+g "$fw_seed" add -A; g "$fw_seed" commit -m fw-base; g "$fw_seed" push origin dev
+fw_setup() {   # fw_setup [binarka|brak] — świeży klon ze zbudowaną (starą) binarką albo bez niej
+    fresh_clone dev
+    rm -f "$T/make.log" "$T/fw.log" "$T/make-fails" "$T/flux-alive" "$T/fw-rc"
+    if [[ "${1:-binarka}" == binarka ]]; then
+        mkdir -p "$A/src/flux-wall/build"
+        printf '#!/bin/sh\n' > "$A/src/flux-wall/build/flux-wall"; chmod +x "$A/src/flux-wall/build/flux-wall"
+        touch -d '-1 hour' "$A/src/flux-wall/build/flux-wall"
+    fi
+}
+fw_setup; touch "$T/flux-alive"
+upstream_commit dev src/flux-wall/main.c 'int main(void){return 1;}'
+out=$(run_upd '1yn\n')
+check "źródła zmienione: ostrzeżenie i pytanie z domyślnym TAK" '[[ "$out" == *"flux-wall) has new sources"* && "$out" == *"Rebuild flux-wall now?"*"[Y/n]"* ]]'
+check "„y”: make -C src/flux-wall i ✓ po odczycie (binarka nowsza od źródeł)" 'grep -q "^make -C $A/src/flux-wall$" "$T/make.log" && [[ "$out" == *"✓ flux-wall rebuilt."* ]]'
+check "działająca animacja: restart przez wrapper i ✓" 'grep -qx "wrapper start" "$T/fw.log" && [[ "$out" == *"✓ Animation restarted with the updated flux-wall."* ]]'
+check "pytanie o install.sh dalej jest i dalej domyślnie N" '[[ "$out" == *"Run install.sh now"*"[y/N]"* && "$out" != *INSTALL-RAN* ]]'
+fw_setup
+upstream_commit dev src/flux-wall/main.c 'int main(void){return 2;}'
+out=$(run_upd '1\nn\n')
+check "Enter = TAK: przebudowa; animacja nie działa → bez restartu" '[[ "$out" == *"✓ flux-wall rebuilt."* && "$out" != *"Animation restarted"* ]] && [[ ! -e "$T/fw.log" ]]'
+fw_setup; touch "$T/flux-alive" "$T/make-fails"
+upstream_commit dev src/flux-wall/engine.h '/* h */'
+out=$(run_upd '1yn\n')
+check "make pada: ✗ z ogonem logu, bez ✓ i bez restartu" '[[ "$out" == *"✗ flux-wall build failed"* && "$out" == *"error: atrapa"* && "$out" != *"✓ flux-wall rebuilt"* ]] && [[ ! -e "$T/fw.log" ]]'
+check "make pada: aktualizacja i tak udana" '[[ "$out" == *"✓ Updated"* ]]'
+fw_setup; touch "$T/flux-alive"
+upstream_commit dev src/flux-wall/Makefile 'all:'
+out=$(run_upd '1nn\n')
+check "„n”: bez make, komenda na później" '[[ ! -e "$T/make.log" && "$out" == *"Later: make -C ~/archenemy/src/flux-wall"* && "$out" != *"✓ flux-wall rebuilt"* ]] && [[ ! -e "$T/fw.log" ]]'
+fw_setup; touch "$T/flux-alive"; echo 3 > "$T/fw-rc"
+upstream_commit dev src/flux-wall/main.c 'int main(void){return 3;}'
+out=$(run_upd '1yn\n')
+check "restart bez pierwszej klatki (kod 3 wrappera): ⚠ zamiast ✓" '[[ "$out" == *"✓ flux-wall rebuilt."* && "$out" == *"⚠ The animation did not confirm its first frame"* && "$out" != *"✓ Animation restarted"* ]]'
+fw_setup; touch "$T/flux-alive"
+upstream_commit dev src/flux-wall/shaders/a.frag 'void main(){ }'
+out=$(run_upd '1n\n')
+check "same shadery, animacja działa: restart bez pytania i bez make" '[[ "$out" != *"Rebuild flux-wall"* && "$out" == *"✓ Animation restarted"* && ! -e "$T/make.log" ]] && grep -qx "wrapper start" "$T/fw.log"'
+fw_setup
+upstream_commit dev src/flux-wall/shaders/a.frag 'void main(){  }'
+out=$(run_upd '1n\n')
+check "same shadery, animacja nie działa: nic" '[[ "$out" != *"Rebuild flux-wall"* && "$out" != *"Animation"* && ! -e "$T/make.log" && ! -e "$T/fw.log" ]]'
+fw_setup brak; touch "$T/flux-alive"
+upstream_commit dev src/flux-wall/main.c 'int main(void){return 4;}'
+out=$(run_upd '1n\n')
+check "brak zbudowanej binarki: bez pytania (buduje ją install.sh)" '[[ "$out" != *"has new sources"* && "$out" != *"Animation"* && ! -e "$T/make.log" && ! -e "$T/fw.log" ]]'
+fw_setup; touch "$T/flux-alive"
+upstream_commit dev f.txt fw-inne
+out=$(run_upd '1n\n')
+check "flux-wall bez zmian: nic o flux-wallu" '[[ "$out" == *"✓ Updated"* && "$out" != *"flux-wall"* && ! -e "$T/make.log" && ! -e "$T/fw.log" ]]'
+fw_setup; touch "$T/flux-alive"
+upstream_commit dev src/flux-wall/shaders/previews/x.png fw-kadr
+upstream_commit dev src/flux-wall/test.sh fw-nie-zrodlo
+out=$(run_upd '1n\n')
+check "same kadry podglądu i pliki spoza *.c/*.h/Makefile: nic" '[[ "$out" != *"has new sources"* && "$out" != *"Animation"* && ! -e "$T/make.log" && ! -e "$T/fw.log" ]]'
+rm -f "$T/flux-alive" "$T/make-fails" "$T/fw-rc"
+
+# Parytet z bazą (UPDATE_ARCHENEMY_REV=<rewizja>): te same scenariusze Archa na
+# aktualizatorze z rewizji, na identycznej kopii klonu — całe wyjście równe.
+if [[ -n "${UPDATE_ARCHENEMY_REV:-}" ]]; then
+    echo "== parytet Archa z $UPDATE_ARCHENEMY_REV"
+    mkdir -p "$T/base"
+    git -C "$REPO" archive "$UPDATE_ARCHENEMY_REV" scripts install packages | tar -x -C "$T/base" || { echo "✗ brak $UPDATE_ARCHENEMY_REV"; exit 1; }
+    parity_case() {   # parity_case <etykieta> <plik upstream> <klawisze>
+        fresh_clone dev
+        [[ -n "$2" ]] && upstream_commit dev "$2" "par-${2//\//-}"
+        rm -rf "$snapA"; cp -a "$A" "$snapA"
+        local head_out base_out
+        head_out=$(upd_os arch "$3")
+        rm -rf "$A"; cp -a "$snapA" "$A"
+        base_out=$(UPDV="$T/base/scripts/appbinds/update-archenemy.sh" upd_os arch "$3")
+        check "Arch $1 = $UPDATE_ARCHENEMY_REV (całe wyjście)" '[[ "$head_out" == "$base_out" ]]'
+    }
+    parity_case "zwykła zmiana, N" f.txt '1n\n'
+    parity_case "zmiana install/, N" install/x.sh '1n\n'
+    parity_case "zmiana packages/, Enter" packages/y.txt '1\n\n'
+    parity_case "zmiana nix/, N" nix/packages.nix '1n\n'
+    parity_case "bez nowych commitów, y" '' '1y\n'
+fi
 
 echo ""
 echo "Wynik: $PASS ✓ / $FAIL ✗"

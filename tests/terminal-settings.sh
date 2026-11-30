@@ -37,6 +37,7 @@ bash "$S" on >/dev/null
 check "switches off to on" '[[ "$(bash "$S" show)" == on ]]'
 check "does not replace original backup" 'cmp -s "$T/original" "$CONFIG.bak"'
 
+# [c] to indeks 10 w MENU_KEYS (a e d s w n k m v t c …): 10 × ↓, potem Enter.
 mkdir -p "$T/home/archenemy/scripts" "$T/home/.config/alacritty"
 cp -R "$REPO/scripts/appbinds" "$T/home/archenemy/scripts/"
 cp "$T/original" "$T/home/.config/alacritty/alacritty.toml"

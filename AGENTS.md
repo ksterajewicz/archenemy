@@ -72,6 +72,20 @@ Rules that follow directly from the table:
   non-stop, separately on each monitor. Always force an immediate module
   refresh via a signal (`pkill -RTMIN+N waybar`) from the state-changing
   action, never by shortening the interval.
+- **A running waybar never re-reads `config.jsonc`.** Waybar 0.15.0 loads
+  the config only at start (`src/client.cpp`, `Client::main`); inotify
+  (`"reload_style_on_change"`) watches `style.css` only. A `git pull` or
+  `[u]` under a running bar applies the new CSS at once but keeps the old
+  modules: a new module or `"signal"` does not exist yet, `pkill -RTMIN+N`
+  still exits 0 (the process got it) and nothing changes until waybar
+  restarts — on the owner's laptop that looked like "the bar logo needs a
+  reboot" (2026-11-19). `scripts/waybar/lib/waybar-reload.sh`:
+  `waybar_config_stale` (config mtime through the rice symlink not older than
+  the start of a `waybar` process, `ps -o etimes=`) and `waybar_reload`
+  (`pkill -USR2 -x waybar` = the default `on-sigusr2: reload`, config + CSS +
+  module scripts). `bar_change_report` uses them, and `update-archenemy.sh`
+  reloads after a pull that changed the config or `scripts/waybar/`;
+  Super+T restarts waybar anyway.
 - **Rice switching is 2-line stubs** in
   `scripts/changing-theme-scripts/*.sh` (the file name = the rofi menu
   label; the `RICE_NAME` inside must match the `rices/<folder>` folder
@@ -79,15 +93,54 @@ Rules that follow directly from the table:
   — edit the library, never paste logic back into a stub (that's how
   copy-paste parity drift happens).
 - **A new rice is listed by name in several places** besides its folder and
-  stub (checked when `yin` was added, 2026-11-17): `install/install.sh` [8h]
+  stub (checked when `yin` was added, 2026-11-17, and again for `yang`,
+  2026-11-20): `install/install.sh` [8h]
   (`hyprlock-background-<rice>.conf`), `.gitignore`, `HYPRLOCK_BG_FILES` in
   `scripts/rofi/rofi_wallpaper_switcher.sh`, `known_rices` in
   `scripts/archenemy-doctor.sh`, `MOTIFS` in
-  `scripts/wallpapers/gen_rice_preview.py` (its `preview.png`), and the
+  `scripts/wallpapers/gen_rice_preview.py` (its `preview.png`), the
+  flux-wall preview frames of a rice with a `flux-wall.conf`
+  (`src/flux-wall/tools/render-previews.sh -r <rice>` after `make -C
+  src/flux-wall tools`, then commit `shaders/previews/<rice>/`; `yang` had
+  none until 2026-11-24 and its `Super+W → Animations/` showed no pictures —
+  `tests/render-previews.sh` now fails on a missing frame), and the
   hard-coded rice lists in `tests/` (`install-main`, `bluetooth`,
   `keyboard-layouts`, `mouse-settings`, `rofi-clipboard`, `font-settings`,
-  `flux-wall-dither`). Suites that glob `rices/*/` (`rice-autostart`,
-  `tui-contrast`, `rofi-inputbar`, `rofi-theme-switcher`) pick it up alone.
+  `flux-wall-dither`, `runtime-platforms`, `waybar-launcher` for a rice with
+  a launcher), plus named scenarios in `doctor-platforms`, `switch-rice`,
+  `install-link` and `hm-conflict` (`yin` and `yang` have them). Suites that
+  glob `rices/*/` (`rice-autostart`, `tui-contrast`, `rofi-inputbar`,
+  `rofi-theme-switcher`, `fastfetch-logo`, `rice-completeness`) pick it up
+  alone; `rice-autostart` also checks that `yang` runs exactly what `yin` runs.
+- **Every rice (except `white-blue_beta`) has its own full set of configs**
+  (owner, 2026-11-24): the list in `tests/rice-completeness.sh`
+  (`REQUIRED_FILES`, equal to `white-blue`/`tron` at the top level) — a new
+  program in the reference rices means a new entry there. No empty directory
+  or file; the looks (MangoHud, mako, nvim, zsh, …) live in the rice's own
+  folder in its own palette, and only configs without looks
+  (`networkmanager-dmenu`, `ncmpcpp/bindings`, `hypr/hyprpaper.conf`) may be
+  committed relative links to another rice. The alacritty background must
+  appear in `nvim/lua/config/colorscheme.lua` and `archenemy-zsh/colors.zsh`;
+  `archenemy-zsh/colors.zsh` also sets `ARCHENEMY_PROMPT_*`
+  (`tests/zsh-rice-look.sh`). No rice (beta included) may have a folder
+  named after a user-owned `~/.config` path: `zsh/` would move a
+  `ZDOTDIR=~/.config/zsh` to `.bak` on `Super+T` (2026-11-24, R3;
+  `tests/rice-completeness.sh` checks `zsh/`).
+- **fastfetch follows the system logo on every rice** (owner, 2026-11-22;
+  before that, 2026-11-18: always the detected distribution's logo):
+  `"logo": { "type": "auto", "source": "~/archenemy/data/fastfetch-logo.txt",
+  "color": { "1"…"6" } }`. The file is machine-layer state written only by
+  `scripts/waybar/launcher-logo.sh sync` (a copy of
+  `assets/logo/archenemy-ae.txt` in the archenemy mode, no file in the distro
+  mode); fastfetch 2.71 with `"auto"` and a missing source file draws the
+  detected distribution's built-in logo and prints no error. Never a fixed
+  `"source": "arch"` (it showed Arch on Fedora and NixOS) and no logo file in
+  a rice folder. `archenemy-ae.txt` is generated from the SVG
+  (`assets/logo/gen_text_logo.py`), not drawn by hand. Set all six colors: fastfetch 2.71's NixOS logo uses `$1`–`$6`, Arch
+  and Fedora `$1`–`$2`; a missing slot falls back to fastfetch's default
+  color. `tests/fastfetch-logo.sh` checks every `rices/*/fastfetch/config.jsonc`
+  and, with fastfetch installed, renders both modes and the three distribution
+  logos in each rice's colors.
 - **Monitors are identified by `desc:<EDID description>`, never by connector
   name.** `eDP-2`/`HDMI-A-1` became `eDP-1`/`HDMI-A-3` after a reboot on the
   owner's laptop (2026-09-21) and every rule of the machine layer stopped
@@ -169,6 +222,29 @@ Rules that follow directly from the table:
   live in `src/flux-wall/recovery.h` (no Wayland/EGL calls, tested by
   `make -C src/flux-wall test`); `main.c` only carries them out — don't
   add a new `die(3, …)` on a path reachable after start.
+- **flux-wall: a simulation step is not 1/60 s — it follows the monitor.**
+  Owner, 2026-11-24: animation frames match the refresh rate set for each
+  monitor and motion must be smooth at that rate. Frames come from frame
+  callbacks (never more than the monitor's Hz; `-f` only lowers it), and the
+  engine runs a whole number of particle steps per frame
+  (`flux_sim_rate`: 60 steps/s → 144 on a 144 Hz monitor, 240 → 288; unknown
+  rate, `--once`, offscreen → the nominal `#pragma flux rate`). With a fixed
+  60 steps/s only 60 of 144 frames moved the particles. So in every
+  `*.update.glsl`: speed × `dt`, and anything written "per step" × the
+  `step_scale` uniform (nominal rate / actual rate; exactly 1.0 at the
+  nominal rate, so nothing is rescaled there): a fixed displacement
+  (`STEP`, `FALL`, an integrator's `H`), a per-step chance (`WAKE_*`), an age
+  in steps (`age * step_scale`), a per-step hash seed
+  (`int(time * 60.0 / step_scale)`). The engine itself scales `inc`,
+  `life_steps` and `warm`. A shader using `step_scale` starts with
+  `#ifndef FLUX_STEP_SCALE` / `const float step_scale = 1.0;` / `#endif`
+  (the prelude defines the macro): an older binary after a `git pull`
+  without a rebuild has no such uniform and would fail to compile the
+  shader — no animation, exit 3 (`bash tests/flux-wall-shaders.sh`). Audio features (50 per second) are eased per
+  monitor in `audio_features_follow` before each frame. `bash
+  tests/flux-wall-rate.sh` (after `make -C src/flux-wall tools`) renders
+  every particle animation at 60 and 144 Hz and compares brightness and lit
+  area; `make -C src/flux-wall test` has the pure functions and a GL check.
 - **flux-wall: every shader declares `precision highp sampler2D;`** — each
   `.frag` and every GLSL source built into `engine.c` that uses a sampler
   (vertex shaders included), before the first `sampler2D`. GLSL ES 3.00
@@ -193,6 +269,19 @@ Rules that follow directly from the table:
   notification, code 1, nothing changed); every background process it starts
   gets `9>&-`, or it would hold the lock for the whole session.
   `bash tests/switch-rice.sh`.
+- **Never touch what home-manager manages (D10).** A link into `/nix/store`
+  (directly, via `~/.config`, a link chain or a file inside a real rice
+  folder) is HM's: `scripts/lib/hm-conflict.sh` (`hm_rice_conflicts`) runs
+  in `lib/switch-rice.sh` after the lock and BEFORE the cleanup loop —
+  conflict = advice on stderr, notification (not in link-only), exit 3, no
+  `.bak`, no `ln`, no `.current_rice`. `install.sh` [9] checks first and
+  does not call the library; [8l] does not offer to replace an HM mpd
+  config; `rc_block_ensure` returns `managed` (no backup, no write through
+  the link), `rc_migrate_apply` refuses and `archenemy_alias_move` returns 2
+  before any write (no alias in `shellrc`, no backup; [8m] and `[h]` say the
+  old alias stays in HM). Never advise HM `force`. Test
+  hook `ARCHENEMY_NIX_STORE` only with `ARCHENEMY_TEST=1`
+  (`bash tests/hm-conflict.sh`).
 - **Session files (locks, Super+Tab state, logs) live only in
   `archenemy_runtime_dir` from `scripts/lib/runtime-dir.sh`**, never in
   `${XDG_RUNTIME_DIR:-/tmp}`: in a shared `/tmp` another user can create the
@@ -233,6 +322,26 @@ Rules that follow directly from the table:
   place. Static emacs-mode bindings are sourced from the ZLE Standard Widgets
   documentation in `emacs-default-bindings.txt`. `tests/shell-rc.sh`,
   `tests/shell-settings.sh`.
+- **zsh looks follow the active rice** (owner decision 2026-11-09: not a
+  single "pure Starship" config). `zsh-defaults.zsh` sources
+  `config/shell/rice-look.zsh` right after the default prompt (so before
+  `keys.zsh`, `shellrc` and plugins — the user's settings win). It sources
+  `~/.config/archenemy-zsh/colors.zsh` only when that path resolves into
+  `<archenemy>/rices/*/archenemy-zsh` (never a user's own dir or link;
+  `~/.config/zsh` is the user's, e.g. `ZDOTDIR`, and is never touched),
+  recolours only the default prompt from `ARCHENEMY_PROMPT_TEXT/PATH/OK/ERROR`
+  (`#RRGGBB` only), and with `starship` installed exports
+  `STARSHIP_CONFIG=~/.config/archenemy-zsh/starship.toml` unless the user has
+  `~/.config/starship.toml` or another `STARSHIP_CONFIG`; `starship init zsh`
+  only with the default prompt and no `prompt_starship_precmd` yet
+  (`ARCHENEMY_ZSH_STARSHIP=0` opts out). The rc block itself is unchanged.
+  Keep the file in the zsh/bash common subset: `tests/zsh-rice-look.sh`
+  runs it with bash (no zsh on CI/VPS) and checks every non-beta rice for
+  the four prompt colours. `starship` is optional (`additional-packages`,
+  `fedora=unavailable`). Migration from the old `zsh/` folder lives in
+  `lib/switch-rice.sh` (one-shot, `mv` only): when the cleanup loop has just
+  removed an archenemy `~/.config/zsh` link and the path is free, the newest
+  `zsh.bak-YYYYmmdd_HHMMSS` moves back, with a message; `tests/switch-rice.sh`.
   Personal `plugins.zsh` defaults to all plugins disabled; zsh-completions
   remain available while their package is installed (the toggle only registers
   a missing system path); `[h] → 5` uses the
@@ -243,6 +352,18 @@ Rules that follow directly from the table:
   `compinit`, load plugins at the end of the managed rc block after `shellrc` and CLI
   initialization, and source syntax highlighting last within that block. User
   code after the block still runs later. Skip missing files and preserve user plugin variables.
+  Platform (D8): `shell-settings.sh` takes `pkg_route` from `install/lib/pkg.sh`
+  (never an inherited variable); Arch and derivatives run the pre-D8 code
+  unchanged (pacman/chsh; `SHELL_PLATFORMS_REV=<rev> bash
+  tests/shell-platforms.sh` compares output, commands and HOME files).
+  Fedora/NixOS go through `pkg_installable`/`pkg_installed`/`pkg_install`/
+  `pkg_hint` with the same consents and defaults; state is written only after
+  the package AND the plugin file (`shell_plugin_found`) or the command is
+  confirmed. NixOS: no `chsh`, `sudo` or installation, not even in advice
+  text — `users.users.<name>.shell`, `programs.zsh.enable`, `pkgs.*`.
+  `shell_plugins_v1_text` is frozen (Arch output); new platforms use
+  `shell_plugins_v2_text` with paths from `shell_plugin_paths` only.
+  Runtime tests set os-release explicitly and copy `install/lib` + the map.
   `tests/shell-plugins.sh` uses mocks without requiring zsh or pacman.
 - **Optional CLI tools:** `[h] → 6` uses `tui_menu` for shell selection and each checklist. The trusted catalog `config/shell/cli-tools.tsv` supplies packages, commands, licenses, support and initialization; one row extends the menu without code changes. All tools default off independently for bash/zsh. Only `shell-rc.sh` writes personal `cli-tools.bash` / `cli-tools.zsh`, with marked blocks, dated backups, idempotence and custom-content/symlink refusal. The rc block loads the selected file after `shellrc`. Missing commands require `[Y/n]` before `sudo pacman -S --needed`; verify the command exists afterwards. Disabling removes only the initialization block and keeps packages. Plain PATH tools cannot be hidden per shell. zoxide must preserve `cd` (default `z`/`zi`, never `--cmd cd`). Keep README and THIRD-PARTY license tables in sync. `tests/shell-cli-tools.sh` uses isolated mocks without zsh, pacman or real tools.
 - **New monitor notification:** `hl.on("monitor.added")` in `autostart-common.lua`
@@ -251,8 +372,31 @@ Rules that follow directly from the table:
   per monitor: a dock with two new screens fires two events and each run sees both,
   so runs take a `flock` and skip a monitor announced in the last 30 s
   (`$XDG_RUNTIME_DIR/archenemy-new-monitors.notified`); `tests/monitor-settings.sh`.
-- **Wallpapers cover every monitor:** primary gets v1, all others get v2. A monitor
-  with no saved wallpaper takes secondary's on `--restore`.
+- **Wallpapers cover every monitor:** primary gets v1, secondary gets v2, and a
+  monitor with the `other` role gets the variant for its own resolution from
+  `.dat` (owner, 2026-11-24, "3A": `variant_by_resolution` — its `m-<connector>`,
+  then the smallest variant covering the screen, then the largest; no sized
+  variant or unknown resolution → v2). A monitor with no saved wallpaper takes
+  secondary's image on `--restore` (`other`: in its own resolution).
+- **One image = one tile in `Super+W`** (owner, 2026-11-24: "wallpapers keep
+  duplicating after updates"). Every repo set is a `v1`/`v2` pair and
+  `wallpapers/dither-flux/generated/` holds each form per `tag-WxH`, so the menu
+  groups variants (`wallpaper_key`/`group_wallpapers` in
+  `rofi_wallpaper_switcher.sh`, same prefix rule as `wallpaper_pair`) and skips
+  hidden paths; the focused-monitor mode picks the monitor's own variant. A tile
+  is labelled with the image name (`crt/crt-scope`, `wall_labels`; owner "1A"),
+  never a variant file name; colliding labels fall back to the relative file
+  path, and typed relative paths still work (`FILE_OF_LABEL`, then path).
+  `dither_flux_prune` (`scripts/wallpapers/lib/dither-flux-sizes.sh`, right
+  after `dither_flux_plan` in `install.sh` [9.7] and `monitor-settings.sh`)
+  moves generator-named files for monitors no longer in `data/monitors/` to a
+  hidden `generated/.bak-*` (mv, not rm) — never a file named in `wallpaper.dat`,
+  `hyprlock-wallpaper.dat` or `hyprpaper.conf`, never with zero `.dat` files.
+  Only the latest `.bak-*` stays (owner "4A"): it removes older ones it made —
+  only real directories in that `generated/` named exactly
+  `.bak-YYYYMMDD-HHMMSS-XXXX`, never one holding a file a saved choice names.
+  A new wallpaper set keeps the `-v1-`/`-v2-` naming. Tests:
+  `tests/wallpaper-switcher.sh` (O, P), `tests/dither-flux-sizes.sh`.
 - **Main TUI keys (Super+A):** `[p]` opens autostart (programs), and `[u]` opens
   update archenemy. Keep labels, groups, state, previews and dispatch in sync.
 - **Alacritty copy on select:** `[c] terminal` in Super+A edits only
@@ -275,9 +419,10 @@ Rules that follow directly from the table:
   `ws-scroll.sh` and waybar read the mode from that file), prints the mode line
   after the reload result and `✓ Orphan guard started` only when `pgrep` sees
   the process after the start (`ARCHENEMY_GUARD_SETTLE`, default 1 s); exit 2 =
-  saved but not confirmed. `[v]`/`[t]` end in `bar_change_report`: `✓` only when
-  the rice has the module, waybar runs and `pkill` delivered the signal,
-  otherwise `Saved: …` with when the bar will show it. `write_dat`
+  saved but not confirmed. `[v]`/`[l]`/`[t]` end in `bar_change_report`: `✓` only when
+  the rice has the module, waybar runs and `pkill -x` delivered the signal,
+  otherwise `Saved: …` with when the bar will show it; a waybar older than its
+  config gets `pkill -USR2 -x waybar` (reload) instead of the module signal. `write_dat`
   (`lib/tui.sh`) returns 0 only after reading the value back. The tests force
   failures without root tricks: `ulimit -f` with `SIGXFSZ` ignored, and `mv`,
   `pgrep`, `pkill`, `setsid` mocks in `tests/appbinds-menu.sh`.
@@ -289,11 +434,107 @@ Rules that follow directly from the table:
   `hyprctl reload`, so errors read after the write already contain the new
   error and the reload looks clean. Super+T (`lib/switch-rice.sh`) reloads the
   same way and only says "applied" after a clean reload.
+- **The power menu is one rofi window for both steps** (`scripts/rofi/rofi_power_menu.sh`,
+  rofi script mode: `-show archenemy-power -modes archenemy-power:<file>`, the
+  script calls itself back through `ROFI_RETV`/`ROFI_INFO`). Two `rofi -dmenu`
+  processes in a row lose input: between the first window closing and the
+  second one getting focus, keys and clicks go to the window underneath, and a
+  key already held when rofi gets focus only updates its state (rofi 2.0.0
+  `wayland_keyboard_enter`) — the owner's "clicking too fast does not shut
+  down" (2026-11-22). Never chain rofi processes for a multi-step menu. Every
+  row carries its effect in `info` and the action runs only for a matching
+  text + info pair; it starts in the background with stdout detached, because
+  rofi reads the script's output to the end. Shutdown still takes two accepts;
+  there is deliberately no delay before `Yes` (it would reject a fast double
+  Enter), so the third click of one burst also confirms. Enter accepts on key
+  **release**: this one rofi call passes `-kb-accept-entry '!Return,!KP_Enter'`
+  (`rofi-keys(5)`; libnkutils `bindings/src/bindings.c`, checked for rofi 2.0.0,
+  2026-11-22: the press only arms a `!` binding, key repeat adds nothing, it
+  fires once when a key is released with no modifier held — also for an Enter
+  already down when rofi got the keyboard). A held Enter therefore stops at
+  `Are you sure?` and a fast Enter-Enter still shuts down. The option replaces
+  the whole default list, so `Ctrl+j`/`Ctrl+m` do not accept in this menu;
+  don't add them back: without `!` a held chord repeats through the question,
+  and either form collides with a user config that binds `Control+j` to another
+  action. A malformed list is not silent — rofi opens an error window instead
+  of the menu. `Shift+Enter` (`kb-accept-alt`) and the mouse keep rofi's
+  defaults. The mode command is a bare file name found through
+  `PATH`: rofi splits the mode list on `,` and `#`. `bash tests/rofi-power-menu.sh`
+  (mock: `tests/lib/mock_rofi.py`).
 - **App launcher: `scripts/rofi/rofi_drun.sh` is the only way to open
   `rofi -show drun`.** On Enter with no match rofi runs the typed text as a
   command and has no option to disable that in drun mode, so the script sets
   `-run-command` to a gate that only runs commands found in a `.desktop` `Exec=`.
   `tests/rofi-drun.sh`.
+- **The waybar launcher has two modes: the distro glyph (default) and the Æ logo.**
+  `custom/launcher` runs `scripts/waybar/launcher-logo.sh` (`"exec"`,
+  `"return-type": "json"`, `"format": "{}"` — a fixed format would drop the
+  script's text —, `"signal": 12`, no `interval`: with `signal` alone Waybar
+  0.15.0 `custom.cpp` runs the script once and again only on
+  `pkill -RTMIN+12 waybar`). The script reads `data/launcher-logo.dat`
+  (`archenemy`; anything else, a missing file or garbage = `distro`) and prints
+  `{"text":"<glyph>","class":"distro"}` or `{"text":" ","class":"archenemy"}`
+  (one space: a custom module with empty text is hidden) and always exits 0.
+  The glyph comes from os-release through `_pkg_os_file`/`_pkg_os_value` in
+  `install/lib/pkg.sh` (never `eval`/`source`; `ARCHENEMY_OS_RELEASE` only with
+  `ARCHENEMY_TEST=1`): first match in `ID`, then `ID_LIKE` — `arch` U+F08C7,
+  `fedora` U+F08DB, `nixos` U+F1105, else U+F033D. These four glyphs live only
+  in that script. `Super+A → [l]` writes the file (`write_dat`) and ends in
+  `bar_change_report 12` (a rice without the module gets `Saved: …`, no `✓`).
+  In `style.css` the common `#custom-launcher` rule holds margin, hairline and
+  the tile geometry (`font-size: 15px` and padding) — no class overrides it or
+  adds `min-width`/`min-height`: Iosevka Nerd Font gives the glyph and the
+  space of the archenemy mode the same 0.5 em advance, so switching `[l]` keeps
+  the island width. `.distro` holds the glyph colour and glow, and `.archenemy`
+  sets `background-image: url("launcher.svg")` with `background-size` equal to
+  the font size (15 px: the Æ ink is 208/256 of the box, 12.2 px, the Arch
+  glyph's ink 12.5 px),
+  where `rices/<rice>/waybar/launcher.svg` is a tracked symlink to
+  `assets/logo/rices/<rice>.svg`. GTK resolves a relative `url()` against the
+  directory of the CSS file as opened (`~/.config/waybar/`, no realpath), so never
+  climb out with `../` (GLib removes `..` as text, not through the link). Waybar
+  opens the file by path only while it has no 8-digit `#RRGGBBAA` colour — with one
+  it loads the rewritten CSS from a string and every relative `url()` silently
+  disappears; use `rgba()`. In `:hover` use `background-color`, the `background`
+  shorthand resets the image. `bash tests/waybar-launcher.sh`,
+  `bash tests/launcher-logo.sh`.
+- **The do-not-disturb bell reads mako, it keeps no state of its own.**
+  `custom/dnd` (seven non-beta rices) runs `scripts/waybar/dnd.sh`: the state
+  is the `do-not-disturb` line in `makoctl mode`, a click adds or removes it
+  with `makoctl mode -a`/`-r` (`-t` only exists since mako 1.9), success is the
+  state read back, then the script sends `pkill -RTMIN+13 -x waybar` itself
+  (`"signal": 13`; `"interval": 10` is only a backstop — waybar starts before
+  mako in `hyprland.lua`, and a mako restart drops all modes). mako ships a
+  D-Bus activation file, so calling `makoctl` with no mako running can START
+  it: the script checks `pgrep -u $UID -x mako` first and otherwise prints the
+  "unavailable" icon without calling `makoctl` (exit 0). Do-not-disturb hides
+  app notifications only. Each rice's `mako/config` ends with
+  `[mode=do-not-disturb]` `invisible=1`, then `[mode=do-not-disturb
+  urgency=critical]` `invisible=0` (critical ones from apps still show), then
+  `[mode=do-not-disturb app-name=archenemy]` `invisible=0` (archenemy's own
+  notifications show at every urgency), then `[mode=do-not-disturb
+  app-name=archenemy grouped]` `invisible=1` and `[… group-index=0]`
+  `invisible=0`. The order matters (mako(5): the last matching section wins).
+  The last two keep `group-by=app-name` working as outside the mode: mako's
+  built-in `[grouped] invisible=1` comes before the config, so without them
+  the archenemy section would show every member of a group on its own.
+  `tests/dnd.sh` simulates the matching, with negative controls.
+- **Every `notify-send` passes `-a archenemy` right after the command name**
+  (`notify-send -a archenemy [-u …] "archenemy" "…"`). Without it libnotify
+  sends the app name `notify-send`, the same as any third-party script, and
+  do-not-disturb would hide it like an app notification (`group-by=app-name`
+  in every rice groups by it, too). The summary "archenemy" is only the title.
+  `tests/dnd.sh` fails on any call without the flag in `scripts/`, `config/`,
+  `rices/` or `install/`.
+- **Off/muted states share ONE dimmed color per rice, never the accent**
+  (owner, 2026-11-24): `#custom-micmute.muted`, `#custom-volumebar.muted`,
+  `#custom-bluetooth.disabled`, `#custom-dnd.dnd` and `#custom-dnd.unavailable`
+  (beta: `#custom-micmute.muted` = `#pulseaudio.muted`). Do-not-disturb ON is
+  an off state (dimmed), not a highlight. The color is the rice's Bluetooth
+  "off" shade (crt: border blue `#3069AD`, because its old `#6f8fb3` was as
+  bright as the text). `custom/micmute` needs `return-type: json` from
+  `scripts/waybar/micmute.sh` — a bare glyph carries no class for CSS to dim.
+  A new rice or a new off state must pass `tests/waybar-dimmed.sh`.
 - **Active window highlight: `config/hypr/focus-highlight.lua`** (required by
   the parity rices, not by `white-blue_beta`) swaps the active colours for the
   inactive ones while the cursor is on another monitor. It changes the look
@@ -310,6 +551,25 @@ Rules that follow directly from the table:
   (it would start twice); `bash tests/rice-autostart.sh` checks "exactly
   once" per rice. The same file starts the `Super+Tab` history daemon
   (`scripts/hypr/window-history.sh`), whose bind lives in every parity rice.
+- **The polkit agent starts through `scripts/hypr/polkit-agent.sh`** in every
+  parity rice's `hl.on("hyprland.start")` (white-blue_beta is frozen and keeps
+  the old bare line). It runs `systemctl --user start hyprpolkitagent` (no
+  enable, no unit created); a missing unit, no user bus or no `systemctl`
+  never surfaces in the session: exit 0, one quiet line in
+  `<private session dir>/archenemy-polkit-agent.log` (`scripts/lib/runtime-dir.sh`;
+  no private dir = no log, never shared `/tmp`; a log that cannot be opened
+  stays silent too — the write sits in a `{ …; } 2>/dev/null` block, because
+  `>> log 2>/dev/null` reports the open error before stderr is redirected). Don't put a bare
+  `systemctl` in a rice's autostart; `bash tests/rice-autostart.sh` checks it,
+  and that no new entry appears in `/` after the run. It is also the bound of
+  "NixOS never runs `systemctl enable|start`" (D8–D10 review L6): the only
+  `start` on NixOS is this user-session start of an installed unit (the unit
+  exists there with `systemd.packages = [ pkgs.hyprpolkitagent ];`). The other
+  known exceptions are `Super+A → [o] → 3` (`systemctl --user restart
+  mpd.service` after you pick an output) and the frozen `white-blue_beta`
+  bare line; everything else on NixOS — installer, helpers, runtime menus,
+  advice texts (`profile-switch.sh`, `nix_shell_advice`, `bootloader.sh`) —
+  has no `systemctl` mutation and no `sudo`, not even in advice.
 - **`window-history.sh` must capture a window's command while it is open.**
   After `closewindow` the window is gone from `hyprctl clients` and the
   process is often dead, so the daemon snapshots argv/cwd from `/proc` on
@@ -329,6 +589,11 @@ Rules that follow directly from the table:
   the kernel executes them too. `tests/repo-hygiene.sh` rejects any fixed bash
   shebang and starts every shebang inside a user/mount namespace where
   `/usr/bin/bash` is masked (skip when `unshare -rm` is unavailable).
+  Inside files the session runs (`scripts/`, `install/`, `rices/`, `config/`,
+  `nix/`, `src/flux-wall/tools/`) there is no `/bin/bash`, `/usr/bin/bash`
+  or fixed `/usr/bin/<program>` either — not even in a comment or an advice
+  text (D10, `git grep` in `tests/repo-hygiene.sh`); `/usr/bin/env`,
+  `/bin/sh` and prefixed paths (`${pkgs.x}/bin/x`) are fine.
 - **Report real state, not exit codes.** Anything that pipes a command
   through `sed`/`tee` needs `pipefail` (the updater used to print "✓
   updated" after a failed pull); success is an observed state (`HEAD ==
@@ -402,11 +667,75 @@ Rules that follow directly from the table:
   and read stdout + exit code — a query error is 2, never 0 or 1; COPR `nett00n/hyprland` and the Brave repo only via
   `pkg_install_extra` after an explicit `y`; NixOS never mutates the system
   (`bash tests/pkg.sh`).
+- **Diagnostics per platform (D9): no check may pass for "nothing found".**
+  `archenemy doctor` gives every required package (both `requirements-*`
+  lists, AUR included) a state `checked|missing|unavailable|skipped`; a
+  missing backend, a query error, empty/unrecognized output or a timeout is
+  `unavailable` + a problem (`Missing: unknown`), never `Missing: 0`. The
+  platform comes from os-release like `pkg_route` (Python copy in the doctor,
+  kept in step by `tests/doctor-platforms.sh`); a `pacman` on Fedora/NixOS/
+  unknown is never queried. Fedora/NixOS go through `pkg_check_ids` in
+  `install/lib/pkg.sh` (one `rpm -q`, map probes, no `nix` CLI, no dnf,
+  `fc-list` without cache writes), inside the doctor's probe budget; publish
+  only ids, fixed states and map-derived details, never raw rpm/fc-list/Nix
+  output. `scripts/hypr/gaming-diag.sh` marks anything it could not check
+  with `mark <key> <reason>` — also an installed runtime probe that fails or
+  times out (`probe_failed`: `nvidia-smi`, `vulkan`, `egl`) — and ends with `diagnosis: complete` (exit 0) or
+  `diagnosis: partial; not checked: …` (exit 2); a missing unit or path is
+  not a failure. Its `--doctor` mode prints only that line, never runs
+  `nvidia-smi`, and the doctor accepts only the keys in `gaming_keys` — a new
+  key in `--doctor` mode needs both. File paths in gaming-diag go through
+  `$R` (test root, `ARCHENEMY_FS_ROOT` only with `ARCHENEMY_TEST=1`); tests
+  must never read the host's `/sys`, `/proc`, journal or package database
+  (`bash tests/doctor-platforms.sh`, `bash tests/gaming-diag.sh`; with
+  `DOCTOR_PLATFORMS_REV`/`GAMING_DIAG_REV` they compare Arch with a revision).
+- **`nix/packages.nix` is generated, never edited by hand (D10).** After
+  changing the map run `bash nix/generate-packages.sh`; `tests/nix-packages.sh`
+  fails when the file is stale (`--check`). It holds only nixpkgs attributes
+  of `nixos=ok` rows (groups core/fonts/build from `requirements-*`, optional
+  as a named set from `additional-*`), deduplicated, plus the reasoned
+  extras in `NIX_EXTRA` — never a `programs.*`/`services.*`/`hardware.*`/
+  `networking.*`/`boot.*`/`virtualisation.*` option or `-`; enabling Hyprland,
+  the portal, PAM, audio and services stays a NixOS/home-manager option in
+  README. Names are checked against the pinned nixpkgs revision in the
+  generator (`NIXPKGS_REV`); without `nix` the test is a text parser
+  (`tests/lib/nix_packages.py`) — evaluation and build come with CI (D11/D12).
+  No own flake or home-manager module.
+- **No FHS paths on NixOS (D10).** A data file under `/usr/share` keeps its
+  Arch path first and falls back to Nix profiles (`~/.nix-profile`,
+  `~/.local/state/nix/profile`, `/etc/profiles/per-user/$USER`,
+  `/run/current-system/sw`) only when it is missing — e.g. `xkb_rules_path`
+  in `keyboard-layouts.sh` (after `ARCHENEMY_XKB_RULES`, then
+  `$XKB_CONFIG_ROOT`). The script resolves it itself, so the TUI and Hyprland
+  binds need no session variable. Test hook `ARCHENEMY_FS_ROOT` only with
+  `ARCHENEMY_TEST=1` (`bash tests/nix-paths.sh`).
 - **`install.sh` per platform:** Arch and Arch derivatives (`ID_LIKE=arch`)
   keep the old code of steps [2]/[4]/[5] — same questions, commands and
   output (compare with `INSTALL_MAIN_REV=<rev> INSTALL_MAIN_SAVE=<dir>
   bash tests/install-main.sh`, README "Verification"). Fedora/NixOS go
   through `pkg.sh`; other distributions are refused before any write.
+  The path comes from `pkg_route` (the same function in `install.sh` and in
+  the system helpers), never from an inherited `PLATFORM`.
+- **Runtime scripts detect the platform themselves (D8).** `shell-settings.sh`,
+  `mouse-settings.sh`, `workspace-orphan-guard.sh` and `update-archenemy.sh`
+  source `install/lib/pkg.sh` relative to their own directory and call
+  `pkg_route`; an inherited `PLATFORM`/`PKG_ROUTE` never decides. Arch and
+  derivatives keep the pre-D8 texts and commands byte for byte
+  (`SHELL_PLATFORMS_REV`, `RUNTIME_PLATFORMS_REV`, `UPDATE_ARCHENEMY_REV`
+  parity in the tests); Fedora/NixOS advice comes from the map (`pkg_hint`)
+  or a NixOS option; nothing is installed or enabled from these menus except
+  the consented `[h]` installs on Arch/Fedora. The guard's fallback sends one
+  notification that tells a missing `socat` from a missing Hyprland socket.
+  `bash tests/runtime-platforms.sh`, `bash tests/shell-platforms.sh`.
+- **System helpers in `install/` gate themselves.** A helper that installs
+  packages or writes system state starts with `pkg_gate` (after sourcing
+  `install/lib/pkg.sh`, exit 1 if that fails), before any question or
+  command: outside Arch and its derivatives it prints the Fedora/NixOS
+  instruction and exits 2, with zero `sudo`/`pacman`/`systemctl`/
+  `modprobe`/`usermod`/`mkinitcpio`/`grub-mkconfig` calls. Arch behaviour
+  stays identical (`HELPER_GATES_REV=<rev> bash tests/helper-gates.sh`);
+  helper tests model Arch with an explicit os-release
+  (`ARCHENEMY_OS_RELEASE`), so they do not depend on the host.
   On Fedora/NixOS step [2b] checks versions before the first write (running
   Hyprland and the Fedora package ≥ 0.56, hyprpaper ≥ 0.8.2 — `min_version`
   in the map); incompatible or undeterminable version (also a failing
@@ -417,7 +746,106 @@ Rules that follow directly from the table:
   requirement check stays. Until system installers and services get their
   own Fedora/NixOS paths, a step that would call them prints `manual_step`
   instructions there — never `pacman`, `yay`, `systemctl enable` or `ufw`.
+  On NixOS not even as advice: `systemctl enable|disable|start|stop` and
+  `chsh` never appear in the output; give the option instead (mpd socket:
+  home-manager `services.mpd.network.startWhenNeeded = false;` — its socket
+  listens on `listenAddress:port`, default 127.0.0.1, so outside Arch the
+  "reachable from your network" warning needs a non-local address read from
+  `systemctl --user show -p Listen --value mpd.socket` (D7F R5) — or
+  `systemd.user.sockets.mpd.enable = false;`, the per-unit `enable` of
+  nixpkgs `nixos/lib/systemd-unit-options.nix` (sharedOptions) that turns the
+  unit into a link to /dev/null; `systemd.user.sockets`/`services` from
+  `nixos/modules/system/boot/systemd/user.nix`; home-manager
+  `modules/services/mpd.nix`).
   A new installer question needs an answer in `tests/install-main.sh`.
+- **A service `✓` needs `is-enabled` AND `is-active`.** `svc_check [--user]
+  <unit>` in the platform block of `install.sh` (0 = both, 1 = enabled but
+  dead, 2 = not enabled / no unit / no user bus) is the only way to claim a
+  service works; an exit code 0 of `systemctl enable --now` proves nothing.
+  Enabled-but-dead = `svc_dead` (warning with a check command, summary entry,
+  no question, no change). Audio "already running" (D7F R1) needs the SAME
+  pulse unit (socket or service) enabled and active AND the backend —
+  `pipewire.socket` or `pipewire.service`, plus `wireplumber.service` — each
+  enabled and active; never combine "some unit active" with "some unit
+  enabled". `bash tests/install-services.sh` (stateful mock:
+  `MOCK_ENABLE=fail|noop|dead`, `MOCK_ENABLE_SKIP`, `MOCK_NOBUS`) and
+  `INSTALL_SERVICES_REV=<rev>` for Arch parity (base calls a subsequence,
+  extra calls only state reads; a scenario with an intended output change
+  needs a `DIFF_OK` pattern that every differing line matches).
+- **`install/bluetooth-installation.sh` gates itself like the D6 helpers**
+  (`pkg_gate "Bluetooth"`, exit 2 outside Arch, flag untouched); on Arch every
+  failure removes `data/bluetooth-enabled.dat` (`bash tests/bluetooth.sh`).
+- **`bluetoothctl power off` does not survive a reboot — the bar stream keeps
+  the choice.** BlueZ ≥ 5.65 defaults to `[Policy] AutoEnable=true`
+  (`plugins/policy.c`, `policy_adapter_probe`): every controller it finds — at
+  boot, on hotplug or re-registration after resume, after a `bluetoothd`
+  restart — is powered on; rfkill unblock powers on unconditionally
+  (`src/rfkill.c` → `btd_adapter_restore_powered`); on SIGTERM `bluetoothd`
+  powers adapters OFF itself (`adapter_shutdown`, emits `Powered` false before
+  the name is lost); `/var/lib/bluetooth/<adapter>/settings` stores no power.
+  Do not "fix" this in `/etc/bluetooth/main.conf` automatically (system file;
+  README documents `AutoEnable=false` only as an explicit, reversible step) or
+  with `rfkill block` (BlueZ then refuses `Powered=true`). Design in
+  `scripts/waybar/bluetooth.sh`: `data/bluetooth-power.dat` (`on`/`off`, exact
+  bytes via `od` — bash `read` drops NUL) is the source of truth. System
+  events open a WINDOW (15 s): stream start (from `bluetoothd` start, `ps -o
+  etimes=`; unknown age = from now), `InterfacesAdded`/`Removed` of
+  `/org/bluez/hciN` (not `dev_*`), `NameOwnerChanged org.bluez`, logind
+  `PrepareForSleep(false)`, a controller appearing or leaving `off-blocked` in
+  the snapshot. In it the state is aligned to the file once and no→yes with
+  `off` is undone (≤ `ENFORCE_MAX`=3 power calls per window, retry 1 s, never
+  saved). Outside it every `Powered` change is saved after `CONFIRM` (2 s) if
+  it held and no system event came in between; `PrepareForSleep(true)` and
+  `PrepareForShutdown(true)` freeze saving. Windows hang on events every bar
+  sees, so several streams decide alike — do not add per-stream windows (a new
+  bar would undo what another bar saves). Right-click writes the file BEFORE
+  `bluetoothctl power` (and restores the old file on failure), so the stream
+  never undoes it; unwritable `data/` = exit 1, nothing changed. One `show`
+  per batch (`tick` → `render "$snap"`); timers via `read -t` from
+  `/proc/uptime` (monotonic, counts suspend). Tests: `bash tests/bluetooth.sh`
+  (one FIFO per stream via `MOCK_EVENTS`, `ps` mock with
+  `$MOCK_ROOT/bluetoothd_age`, `ARCHENEMY_BT_WINDOW`/`_CONFIRM` only with
+  `ARCHENEMY_TEST=1`). In stream tests wait until the stream's only child is
+  the listener before `killpg` — a render's `python` still exiting prints
+  "Terminated" on stderr.
+- **Bluetooth stream edge cases (B4; `expect` cases F1–F9 in
+  `tests/bluetooth.sh` do not abort the suite).** A change seen outside a
+  window is pending for `CONFIRM` s and announced in
+  `$XDG_RUNTIME_DIR/archenemy-bluetooth.pending` (`on|off <uptime deadline>`;
+  `data/` fallback, so a deadline further than `CONFIRM` ahead is stale): a
+  stream's first snapshot adopts a fresh entry equal to the current state
+  instead of enforcing the old file (a waybar restart right after a bluetui
+  off). The entry is left behind on exit on purpose — the restarted bar must
+  see it. One `flock` (`archenemy-bluetooth.lock` next to it, `LOCK_WAIT`=8 s)
+  serialises the whole right-click transaction (show, write, power, rollback)
+  and every stream save and enforce `power`; a stream save writes only if the
+  file still holds what it held when the change was seen (`save_base`) —
+  otherwise a newer choice won. No `flock` binary = old unlocked behaviour.
+  A batch ends after 0.3 s of silence OR `BATCH_MAX` (1 s): without the cap a
+  steady signal flow (RSSI every 0.1 s) never ticks and the window expires
+  unenforced. When the cap ends a batch, `line` already went through
+  `classify` — reset it, or it is replayed as `partial`. A quick rfkill
+  block/unblock merges into one batch whose snapshot already says `on`: the
+  `"off-blocked"` argument of `PropertiesChanged` (`saw_blocked`) must open
+  the window — test it with both messages in ONE batch, not two snapshots.
+  Every (re)subscription runs `start_window; known=''; fresh=1`: what
+  happened during the 5 s reconnect gap is unknown, so the snapshot is
+  aligned to the file, never saved as a decision (own pending change kept).
+  Before saving, `systemctl is-active bluetooth.service` = `deactivating`/
+  `activating` drops the change: `adapter_shutdown` emits `Powered` false and
+  waits for the other adapters (up to 10 s grace) — `NameOwnerChanged` can
+  come later than `CONFIRM`. Mock: `$MOCK_ROOT/unit_state`. A failed stream
+  save (`unsaved`, `unsaved_base`) is retried every `SAVE_RETRY` s up to
+  `SAVE_TRIES`, and until the stream exits `will` uses it instead of the file
+  while the file still holds `unsaved_base` (a newer choice cancels it); no
+  retry timer while sleeping — `read -t` would spin. Tests:
+  `$MOCK_ROOT/deny-save` (reversible), `ARCHENEMY_BT_SAVE_RETRY`/`_TRIES`.
+  Known limit (B3 F7, documented in README, not guessed): a power-on from
+  bluetui/blueman inside a window is undone — `PropertiesChanged` carries no
+  sender intent and the method call to `org.bluez` is invisible to an
+  unprivileged monitor (system bus policy denies eavesdropping; BecomeMonitor
+  needs root). Do not "detect" intent from a running bluetui/blueman process:
+  open bluetui across suspend would turn AutoEnable into "user on".
 
 - **Window titles are untrusted data.** `hyprctl clients` prints them unfiltered, so a
   newline in a title forges list lines. Validate the address and PID before storing
@@ -425,7 +853,8 @@ Rules that follow directly from the table:
   (`scripts/hypr/window-history.sh` keeps commands as base64 with NUL separators).
 - **`asusctl` 6.3.8+ has subcommands only:** `asusctl profile next`, `asusctl profile get`.
   `asusd` starts from a udev rule and its unit has no `[Install]`: `systemctl start`, not
-  `enable`. ASUS packages come from pacman (`install/asus-installation.sh`), never the AUR.
+  `enable`. ASUS packages come from pacman (`install/asus-installation.sh`), never the AUR;
+  outside Arch the helper stops at its platform gate (exit 2, no pacman query).
 - **Monitor positions are logical pixels** (after scale and rotation), and Hyprland only
   warns about overlapping monitors ("this will cause issues"), so `scripts/hypr/monitor-settings.sh` asks mode,
   scale, then position and refuses overlaps. A scale saved as `1.33` (the `.dat`, older
@@ -435,6 +864,71 @@ Rules that follow directly from the table:
   dialog silently before the position question (2026-11-13). Renumbering (`r`) never moves a
   screen. Every position form has a test that compares the choice with the `.dat`, the
   generated Lua and `hyprctl monitors` (`placed` in `tests/monitor-settings.sh`).
+
+- **Login screen (SDDM) and boot menu (GRUB) themes — facts checked on SDDM
+  0.21.0 and GRUB 2.16 (2026-11-21/22), source `src/system-theme/`:**
+  - `metadata.desktop` must say `QtVersion=6` (default is 5: SDDM then looks
+    for a Qt5 greeter and falls back to its embedded theme). PNG, JPEG,
+    `QtQuick.Shapes` (`PathSvg`) and `QtQuick.Effects` (`MultiEffect`) work
+    without extra packages; **SVG images do not** (needs `qt6-svg`) — the Æ
+    mark is drawn as a path (`components/Mark.qml`, same `d` as
+    `assets/logo/archenemy-ae.svg`, guarded by `tests/system-theme.sh`).
+  - SDDM creates **one window per monitor**, each with its own copy of
+    `Main.qml`, and gives the keyboard only to the primary monitor's window
+    (`GreeterApp.cpp`). The `primaryScreen` context property is a constant
+    from window creation — never use it to decide where the form goes. Every
+    layout uses `components/Seat.qml`: it works from
+    `Qt.application.screens`, always resolves to a connected monitor, and
+    asks for keyboard focus itself. A layout with `visible: primaryScreen`
+    fails `tests/system-theme.sh`.
+  - A monitor with the form can be connected yet invisible (docked laptop,
+    lid closed), so `Seat.qml` also shows a hint on every other monitor and
+    a click there moves the form: it writes `config.loginScreen`, and
+    `config` is one `QQmlPropertyMap` shared by all greeter windows, so every
+    window recomputes at once (checked with a click under Xvfb).
+  - SDDM lists only accounts inside its UID range with an allowed shell
+    (`UserModel.cpp`). With an empty list a layout without a name field
+    locks the user out — every layout sends the field through
+    `greeter.submit()` (name first, then password) and wires `F2`/`F3`.
+  - The software scene graph (no GL: some VMs) does not draw an item with
+    `layer.effect` at all. Gate glow layers with
+    `layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software`; a literal
+    `layer.enabled: true` in a layout fails `tests/system-theme.sh`.
+  - Connector names differ between Hyprland and the greeter's X server
+    (`HDMI-A-1` vs `HDMI-1`) and between boots (`eDP-2` vs `eDP-1`) — match
+    with fallbacks, never by exact name only.
+  - GRUB: every `*.pf2` must be loaded by name; `progress_bar` without a
+    pixmap style has a ~27 px minimum height; a label with
+    `id = "__timeout__"` takes its own `%d` text; `item_padding` does not
+    separate text from the selection frame (the width of the `select_w/e`
+    slices does); pixmap styles accept a prefix (`<rice>-select_*.png`), so
+    all rices live in one directory and a switch replaces only `theme.txt`.
+    A broken theme falls back to the text menu, a missing `theme.txt` only
+    delays the boot — still, never leave `GRUB_THEME` pointing at a deleted
+    directory (`--remove` restores the config first).
+  - `src/system-theme/system-theme-sync.sh` runs as **root** on data from
+    the user's home. Keep the rule: read through `as_user` (setpriv) with a
+    size and time limit, validate against a pattern, never execute or
+    interpolate into a command, never follow a symlinked theme directory.
+    A new input file = a new `PathChanged=` line in the installer's unit and
+    a case in `tests/system-theme.sh`.
+  - systemd does **not** queue `.path` events while the service runs
+    (checked on a live transient unit, systemd 2026-11): a write during a
+    run is lost. The script therefore compares a fingerprint of its inputs
+    and, under systemd (`INVOCATION_ID`), waits one quiet second after each
+    pass. `echo > file`, replace by `mv`, and a new file created by `mv` all
+    trigger `PathChanged=`; twelve writes in three seconds did not trip a
+    rate limit with `StartLimitIntervalSec=0`.
+  - `grub-mkconfig` applies `GRUB_THEME` only with a graphical terminal:
+    `GRUB_TERMINAL`, when set, overrides `GRUB_TERMINAL_OUTPUT`, and an empty
+    value means `gfxterm`. With `serial console` the theme lines are not
+    written at all.
+  - Previews without a laptop: `tools/render-sddm.sh` (real greeter under
+    Xvfb; `-m` virtual monitors need `-noreset`, otherwise the X server
+    forgets `xrandr --setmonitor` when the client disconnects) and
+    `tools/render-grub.sh` (real GRUB in QEMU/OVMF). Software rendering on
+    one core needs ~20 s for two monitors — a too-early screenshot shows a
+    black second monitor or no typed characters.
 
 More architectural context (the full file tree, workspaces, keyboard
 shortcuts) is in `README.md` — that's the source of truth for the repo's
@@ -480,6 +974,14 @@ so these rules are tested, not just conventions:
   offer. Its git advice must work as printed: after a `stash pop` conflict
   `git add` + `git stash drop`, and never `drop` when nothing was applied
   (`bash tests/update-archenemy.sh` runs the advice on real git).
+  flux-wall is compiled, so a pull that changed `src/flux-wall/*.c`, `*.h`,
+  `Makefile` or `protocols/` leaves an older binary running: with a built
+  binary present the updater asks "Rebuild flux-wall now?" (default Yes —
+  `make` inside the checkout, no sudo), says ✓ only when no source is newer
+  than the binary, and restarts a running animation through
+  `flux-wall.sh start` (✓ only on exit 0 = first frame); shader-only pulls
+  restart a running animation without a question. The block prints nothing
+  when flux-wall did not change, so the Arch parity run stays byte-identical.
 - **shellcheck with a baseline:** `bash tests/shellcheck.sh` runs
   `shellcheck -x -S info -e SC1091` on every tracked script and fails only on
   findings that are not in `tests/shellcheck.baseline`. Keep `-x`: without it
@@ -539,10 +1041,33 @@ on a real machine. Verification has three levels:
    new consumer needs all three. **`bash tests/run-all.sh` runs every
    suite** (updater on real git, rice switcher, per-rice autostart on a
    fake `hl` API, GPU installer on a fake `/etc`, repo hygiene, …) — keep
-   it green. Each suite gets `RUN_ALL_TIMEOUT` seconds (default 600) and
-   is then killed and reported as hung, so a suite must not wait for input
-   (its stdin is `/dev/null`). In suites with `pipefail`, capture a script's output into a
+   it green. Each suite gets `RUN_ALL_TIMEOUT` seconds (default
+   `ceil(600 × ARCHENEMY_TEST_TIME_SCALE)`; an explicit value is final, `0` = no
+   limit) and is then killed and reported as a suite timeout ("timeout
+   pakietu", not "hung"), so a suite must not wait for input (its stdin is
+   `/dev/null`). A failing suite's full log and `.rc` stay in
+   `/tmp/archenemy-run-all-*` (paths printed with the last 200 lines) — read
+   the full log before guessing. Harness watchdogs and readiness waits in a
+   suite go through `tests/lib/timing.sh` (`test_timeout <base s> …`, then
+   `test_timing_init "$T"` and `test_timing_ok` in the result line) or
+   `tests/lib/test_timing.py` (`seconds()`, `wait_until`, `Lines`), scaled by
+   `ARCHENEMY_TEST_TIME_SCALE` (1..10, default 1); wait for a state (file, log
+   line, PID) with a deadline instead of a bare `sleep`. **Never scale a
+   product timing contract** (doctor < 5 s, probes 4/4.5 s, Bluetooth render
+   < 1 s, debounce/reconnect, the 15 s monitor trial): check it separately
+   and label it `KONTRAKT`; an expired watchdog says `ZABEZPIECZENIE`
+   (`tests/README-timing.md`). In suites with `pipefail`, capture a script's output into a
    variable instead of `… | grep -q` (SIGPIPE turns a pass into a fail).
+   A suite that must prove it writes only under its `$T` calls
+   `test_isolate "$REPO/tests/<suite>.sh" "$@"` right after sourcing
+   `tests/lib/environment.sh` and checks `test_escapes "$T"` before its
+   result line (overlay namespace, D7F R3; 2 = isolation unavailable → say
+   so, never ✓). Write mocks with the Write tool, never nested heredocs in a
+   shell command; `chmod` only regular files in a mock `bin` that also holds
+   symlinks to real tools (`chmod` follows them into `/usr/bin`).
+   The `*_REV` parity runs prove only what README "Verification" → "Known
+   limits of the automated proof" lists; extend that list (or the parity) when
+   a change touches a path no parity covers, never claim more.
 3. **The real test** — `install.sh` and rice switching (`Super+T`) need a
    live Arch + Hyprland machine. If you don't have one, **say so
    explicitly** and write out exact "live-only" steps for a human to check

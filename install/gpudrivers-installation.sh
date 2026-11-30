@@ -9,6 +9,64 @@ set -uo pipefail
 
 GREEN='\033[0;32m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
 
+# ─── PLATFORMA (D6) ───────────────────────────────────────────────────────────
+# Wszystko niżej to kod Archa: pacman, [multilib] w pacman.conf, modprobe.d,
+# mkinitcpio. Platformę wykrywa pkg_gate z install/lib/pkg.sh — ta sama funkcja
+# wyboru ścieżki co w install.sh, nie odziedziczona zmienna PLATFORM. Poza
+# Archem i pochodnymi: instrukcja i kod 2 („krok ręczny”), zanim padnie
+# jakiekolwiek pytanie albo polecenie.
+# shellcheck source=install/lib/pkg.sh
+if ! source "$(dirname "$(readlink -f "$0")")/lib/pkg.sh"; then
+    echo -e "${RED}✗ Cannot load install/lib/pkg.sh — platform unknown, nothing was changed.${NC}"
+    exit 1
+fi
+if ! pkg_gate "GPU drivers"; then
+    case "$PKG_ROUTE" in
+        fedora)
+            echo "    AMD/Intel: Mesa is part of Fedora; 32-bit for Steam/Proton:"
+            echo "      sudo dnf install mesa-dri-drivers.i686 mesa-vulkan-drivers.i686"
+            # L3 (przegląd D8–D10): bieżąca gałąź RPM Fusion (akmod-nvidia, 590+)
+            # nie obsługuje Maxwell/Pascal/Volta — spec xorg-x11-drv-nvidia-580xx
+            # (rpmfusion/xorg-x11-drv-nvidia-580xx 03fad2c, %description: „not
+            # supported by NVIDIA drivers version 590 or newer”); Kepler = 470xx.
+            # akmod-<kmod> to konwencja kmodtool (nvidia-580xx-kmod → akmod-nvidia-580xx).
+            echo "    NVIDIA: enable RPM Fusion (https://rpmfusion.org/Configuration), then choose the driver by your card's generation:"
+            echo "      - Turing and newer (GTX 16xx, RTX 20xx and later):"
+            echo "          sudo dnf install akmod-nvidia xorg-x11-drv-nvidia-libs.i686"
+            echo "      - Pascal, Maxwell and Volta (GTX 10xx, GTX 9xx, GTX 750):"
+            echo "          sudo dnf install akmod-nvidia-580xx xorg-x11-drv-nvidia-580xx-libs.i686"
+            echo "      - Kepler (most GTX 600/700 cards):"
+            echo "          sudo dnf install akmod-nvidia-470xx xorg-x11-drv-nvidia-470xx-libs.i686"
+            echo "      Which branch supports your card, and the current package names: https://rpmfusion.org/Howto/NVIDIA" ;;
+        nixos)
+            echo "    In configuration.nix, then nixos-rebuild switch:"
+            echo "      hardware.graphics.enable = true; hardware.graphics.enable32Bit = true;"
+            # D6F L1 (przegląd Codexa D6): moduł otwarty tylko od Turing, sterownik
+            # jest unfree także z open = true (https://wiki.nixos.org/wiki/NVIDIA;
+            # nixos/modules/hardware/video/nvidia.nix). D7F R2 (przegląd D7): gałąź
+            # według generacji — nixpkgs f6840765 (2026-11-16),
+            # pkgs/os-specific/linux/nvidia-x11/default.nix: stable = production
+            # (595.x, bez Pascal/Maxwell — NVIDIA 595 README „supported chips”
+            # kieruje je do legacy 580.xx), legacy_580, legacy_470 = ostatnia dla Keplera.
+            echo "    NVIDIA (unfree: nixpkgs.config.allowUnfree = true; or allowUnfreePredicate for the nvidia packages):"
+            echo "      services.xserver.videoDrivers = [ \"nvidia\" ]; hardware.nvidia.modesetting.enable = true;"
+            echo "      Choose open and the driver branch by your card's generation:"
+            echo "      - Turing and newer (GTX 16xx, RTX 20xx and later):"
+            echo "          hardware.nvidia.open = true;"
+            echo "          hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.stable;   (stable = production)"
+            echo "      - Pascal and Maxwell (GTX 10xx, GTX 9xx, GTX 750):"
+            echo "          hardware.nvidia.open = false;"
+            echo "          hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.legacy_580;"
+            echo "      - Kepler (most GTX 600/700 cards):"
+            echo "          hardware.nvidia.open = false;"
+            echo "          hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.legacy_470;"
+            echo "      Branch names depend on your nixpkgs version: check pkgs/os-specific/linux/nvidia-x11/default.nix"
+            echo "      of the nixpkgs you use (https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/os-specific/linux/nvidia-x11/default.nix)."
+            echo "      Full guide: https://wiki.nixos.org/wiki/NVIDIA" ;;
+    esac
+    exit 2
+fi
+
 # Haki testowe (tests/gpudrivers.sh): katalog /etc i katalog modułów jądra
 # podmieniane na atrapę w mktemp — TYLKO przy ARCHENEMY_TEST=1 (K10, audyt
 # bezpieczeństwa 2026-11-14): zmienna odziedziczona przypadkiem ze
@@ -46,7 +104,7 @@ echo ""
 
 PKGS=()
 HAS_NVIDIA=0
-PKG_FAILED=0
+DRIVER_PKG_FAILED=0
 # Każdy krok zakończony „✗” ustawia STEP_FAILED; kod wyjścia skryptu to
 # kontrakt z install.sh [6.5]: 0 = gotowe albo pominięte z wyboru,
 # 1 = coś się nie udało (dotąd zawsze 0 — podsumowanie milczało, Z8).
@@ -150,7 +208,7 @@ if [[ ${#PKGS[@]} -gt 0 ]]; then
     if sudo pacman -S --needed "${PKGS[@]}"; then
         echo -e "${GREEN}✓ GPU drivers installed.${NC}"
     else
-        PKG_FAILED=1
+        DRIVER_PKG_FAILED=1
         STEP_FAILED=1
         echo -e "${RED}✗ Package installation failed — leaving initramfs unchanged. Fix the pacman error and run this script again.${NC}"
     fi
@@ -243,7 +301,7 @@ if [[ "$HAS_NVIDIA" -eq 1 ]]; then
     # 2) Moduły NVIDIA w initramfs (wczesny KMS)
     MKINIT="$ETC_DIR/mkinitcpio.conf"
     NV_MISSING="$(nvidia_module_missing)"
-    if [[ "$PKG_FAILED" -eq 1 ]]; then
+    if [[ "$DRIVER_PKG_FAILED" -eq 1 ]]; then
         echo -e "  ${YELLOW}⚠ Skipping initramfs modules — driver installation failed.${NC}"
     elif [[ -n "$NV_MISSING" ]]; then
         # Moduł w MODULES bez zbudowanego modułu = mkinitcpio z błędem

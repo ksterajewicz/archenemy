@@ -58,6 +58,17 @@ if [[ ! -d "$RICES_DIR" || ! -d "$ARCHENEMY_DIR/packages" ]]; then
     echo "Clone it to your home directory: git clone <repo> ~/archenemy"
     exit 1
 fi
+# D10: checkout w /nix/store (np. ~/archenemy jako link z home-managera) jest
+# tylko do odczytu, a instalator i Super+T piszą w nim warstwy osobistą
+# i maszynową (data/, config/, .current_rice) — odmowa, zanim cokolwiek zapiszemy.
+NIX_STORE_DIR=/nix/store
+[[ "${ARCHENEMY_TEST:-}" == 1 && -n "${ARCHENEMY_NIX_STORE:-}" ]] && NIX_STORE_DIR="$ARCHENEMY_NIX_STORE"
+if [[ "$(readlink -m -- "$ARCHENEMY_DIR")" == "$NIX_STORE_DIR"/* ]]; then
+    echo "Error: $ARCHENEMY_DIR points into $NIX_STORE_DIR, which is read-only."
+    echo "archenemy writes its personal and machine layers into the checkout: keep a writable clone,"
+    echo "git clone <repo> ~/archenemy, and do not manage ~/archenemy with home-manager."
+    exit 1
+fi
 
 # Colors
 RED='\033[0;31m'
@@ -77,10 +88,9 @@ if ! source "$ARCHENEMY_DIR/install/lib/pkg.sh"; then
     echo "Error: cannot load $ARCHENEMY_DIR/install/lib/pkg.sh — is the repo complete?"
     exit 1
 fi
-if pkg_arch_derivative; then
-    PLATFORM=arch
-elif pkg_detect; then
-    PLATFORM="$PKG_PLATFORM"
+# pkg_route: ta sama funkcja wyboru ścieżki co w pomocnikach install/*.sh (D6).
+if pkg_route; then
+    PLATFORM="$PKG_ROUTE"
 else
     echo "Error: nothing was installed or changed."
     exit 1
@@ -115,6 +125,26 @@ manual_step() {
     echo -e "  ${YELLOW}⚠ $1: not done automatically on $PLATFORM_LABEL — $2${NC}"
     [[ "${3:-}" == summary ]] && SUMMARY_SKIPPED+=("$1 — not done on $PLATFORM_LABEL: $2")
     return 0
+}
+
+# svc_check [--user] <jednostka> — SAM ODCZYT stanu usługi (D7), bez zmian:
+# 0 = enabled i active, 1 = enabled, ale nie działa (inactive/failed),
+# 2 = nie enabled (albo brak jednostki/busa użytkownika). ✓ usługi dopiero po 0:
+# kod 0 z `systemctl enable --now` ani samo is-enabled nie dowodzą, że usługa
+# działa. Kolejność odczytów: is-enabled, potem is-active (jak dotychczasowe
+# odczyty kroków), a przy „nie enabled” is-active nie pada wcale.
+svc_check() {
+    local -a scope=()
+    [[ "$1" == --user ]] && { scope=(--user); shift; }
+    systemctl "${scope[@]}" is-enabled --quiet "$1" 2>/dev/null || return 2
+    systemctl "${scope[@]}" is-active --quiet "$1" 2>/dev/null || return 1
+    return 0
+}
+# svc_dead <co> <polecenie sprawdzenia> — usługa enabled, ale martwa: ostrzeżenie
+# z poleceniem do ręcznego sprawdzenia i wpis w podsumowaniu, bez ✓ i bez zmian.
+svc_dead() {
+    echo -e "  ${YELLOW}⚠ $1 is enabled but not running — check: $2${NC}"
+    SUMMARY_SKIPPED+=("$1 — enabled but not running, check: $2")
 }
 
 # ─── 1. WELCOME ───────────────────────────────────────────────────────────────
@@ -970,14 +1000,51 @@ hw_choice="${hw_choice:-$HW_DEFAULT}"
 # a na ASUS-ach pracuje razem z asusctl (poradnik asus-linux: „designed to work
 # primarily with power-profiles-daemon”) i jest też drogą zapasową, gdy asusd nie żyje.
 setup_universal_ppd() {
-    # Poza Archem usługę włączy dopiero D6; samokontrola niżej i tak odczyta stan.
-    case "$PLATFORM" in
-        fedora) manual_step "power-profiles-daemon" "sudo systemctl enable --now power-profiles-daemon"; return ;;
-        nixos)  manual_step "power-profiles-daemon" "services.power-profiles-daemon.enable = true;"; return ;;
-    esac
+    # Poza Archem usług nie zmieniamy (D7): sam odczyt stanu i instrukcja;
+    # samokontrola niżej i tak odczyta profil.
+    local ppd
+    if [[ "$PLATFORM" != arch ]]; then
+        svc_check power-profiles-daemon; ppd=$?
+        if [[ $ppd -eq 0 ]]; then
+            echo -e "  ${GREEN}✓ power-profiles-daemon enabled and running.${NC}"
+        elif [[ $ppd -eq 1 ]]; then
+            svc_dead "power-profiles-daemon" "systemctl status power-profiles-daemon"
+        elif [[ "$PLATFORM" == nixos ]]; then
+            manual_step "power-profiles-daemon" "services.power-profiles-daemon.enable = true;" summary
+        elif rpm -q tuned-ppd >/dev/null 2>&1; then
+            # Fedora Workstation: tuned-ppd (domyślny menedżer profili, to samo
+            # API D-Bus) wyklucza się z power-profiles-daemon — drugiego menedżera
+            # nie każemy instalować ani włączać. powerprofilesctl (przełącznik na
+            # pasku) jest tylko w pakiecie power-profiles-daemon, stąd jedyna
+            # porada: podmiana zamiast instalacji (packages.fedoraproject.org,
+            # pliki tuned-ppd 2.28 i power-profiles-daemon 0.30, F44).
+            if svc_check tuned-ppd; then
+                echo -e "  ${YELLOW}⚠ Power profiles: tuned-ppd (Fedora's default) is running — archenemy does not install a second profile manager.${NC}"
+            else
+                echo -e "  ${YELLOW}⚠ Power profiles: tuned-ppd (Fedora's default) is installed, but not enabled and running — check: systemctl status tuned-ppd${NC}"
+            fi
+            echo -e "    The bar's profile switcher needs powerprofilesctl, which only power-profiles-daemon has. Optional, replaces tuned-ppd:"
+            echo -e "    sudo dnf swap tuned-ppd power-profiles-daemon && sudo systemctl enable --now power-profiles-daemon"
+            SUMMARY_SKIPPED+=("Power profiles: tuned-ppd kept (no powerprofilesctl for the bar) — optional: sudo dnf swap tuned-ppd power-profiles-daemon && sudo systemctl enable --now power-profiles-daemon")
+        elif pkg_installed power-profiles-daemon >/dev/null 2>&1; then
+            manual_step "power-profiles-daemon" "sudo systemctl enable --now power-profiles-daemon" summary
+        else
+            manual_step "power-profiles-daemon" "$(pkg_hint power-profiles-daemon) && sudo systemctl enable --now power-profiles-daemon" summary
+        fi
+        return
+    fi
     echo -e "  Setting up power-profiles-daemon."
     [[ "$SKIP_PACKAGES" -eq 1 ]] || sudo pacman -S --needed power-profiles-daemon
     sudo systemctl enable --now power-profiles-daemon 2>/dev/null
+    # D7: ✓ i cisza dopiero po odczycie enabled + active; kod 0 bez efektu,
+    # awaria enable albo martwa usługa = ostrzeżenie i wpis w podsumowaniu.
+    svc_check power-profiles-daemon; ppd=$?
+    if [[ $ppd -eq 1 ]]; then
+        svc_dead "power-profiles-daemon" "systemctl status power-profiles-daemon"
+    elif [[ $ppd -eq 2 ]]; then
+        echo -e "  ${YELLOW}⚠ power-profiles-daemon is not enabled — check: systemctl status power-profiles-daemon${NC}"
+        SUMMARY_SKIPPED+=("power-profiles-daemon — not enabled: sudo systemctl enable --now power-profiles-daemon")
+    fi
 }
 
 case "$hw_choice" in
@@ -1295,6 +1362,9 @@ generate_hyprlock_background "$HYPR_LOCAL_DIR/hyprlock-background-dither-flux.co
 generate_hyprlock_background "$HYPR_LOCAL_DIR/hyprlock-background-crt.conf" "0.60"
 # yin: przygaszony, rozmyty pulpit pod taflą matowego szkła z zegarem.
 generate_hyprlock_background "$HYPR_LOCAL_DIR/hyprlock-background-yin.conf" "0.60"
+# yang: odwrotność yin — jasny pulpit bez przygaszania (ciemny tekst na jasnej
+# tafli; przyciemnione tło tylko odbierałoby mu kontrastu).
+generate_hyprlock_background "$HYPR_LOCAL_DIR/hyprlock-background-yang.conf" "1.00"
 
 # 8i. Styl paska głośności waybara (przełączalny w Super+A → [v]) — seed
 # domyślny. volume-bar.sh ma fallback "line", ale seed daje wykrywalność
@@ -1400,8 +1470,20 @@ if command -v mpd >/dev/null 2>&1; then
         echo -e "  ${RED}✗ ~/.config/mpd is not linked to config/mpd — mpd will not read archenemy's config.${NC}"
         SUMMARY_SKIPPED+=("mpd config NOT linked: ln -sT $MPD_CONF_DIR $MPD_USER_DIR (move ~/.config/mpd away first if it exists)")
     }
+    # D10: ~/.config/mpd (albo plik w nim) z home-managera → bez pytania
+    # o podmianę: przeniesienie do .bak i tak cofnąłby następny switch HM.
+    MPD_HM=""
+    if [[ -f "$ARCHENEMY_DIR/scripts/lib/hm-conflict.sh" ]]; then
+        # shellcheck source=../scripts/lib/hm-conflict.sh
+        source "$ARCHENEMY_DIR/scripts/lib/hm-conflict.sh"
+        MPD_HM="$(hm_conflicts "$MPD_USER_DIR" | head -n1)"
+    fi
     if mpd_link_ok; then
         echo -e "  ${GREEN}✓ ~/.config/mpd → config/mpd (already linked)${NC}"
+    elif [[ -n "$MPD_HM" ]]; then
+        echo -e "  ${YELLOW}⚠ ${MPD_HM/#$HOME/\~} is managed by home-manager (link into /nix/store), left as it is.${NC}"
+        echo -e "    To use archenemy's mpd config, remove it from your home-manager configuration and run install.sh again."
+        SUMMARY_SKIPPED+=("mpd config NOT linked: home-manager manages ${MPD_HM/#$HOME/\~} — remove it from your home-manager configuration, then run install.sh again")
     elif [[ -e "$MPD_USER_DIR" || -L "$MPD_USER_DIR" || -e "$HOME/.mpdconf" || -d "$HOME/.mpd" ]]; then
         echo -e "  ${YELLOW}⚠ You already have an mpd config (~/.config/mpd, ~/.mpdconf or ~/.mpd).${NC}"
         [[ -L "$MPD_USER_DIR" && ! -e "$MPD_USER_DIR" ]] \
@@ -1434,6 +1516,21 @@ if command -v mpd >/dev/null 2>&1; then
         fi
     fi
 
+    # >>> 8l: usługa mpd (wycinek dla tests/install-services.sh) >>>
+    # Deklaracja usługi użytkownika na NixOS (P3 z przeglądu D5):
+    # `systemctl --user enable mpd` zakłada jednostkę z pakietu, a jednostek
+    # pakietów NixOS nie ładuje z samego environment.systemPackages (do tego jest
+    # systemd.packages; nixpkgs pkgs/by-name/mp/mpd/package.nix ustawia tylko
+    # systemd_system_unit_dir w $out) — nie zgadujemy, deklarujemy; services.mpd
+    # z home-managera pisze WŁASNY mpd.conf do sklepu (modules/services/mpd.nix:
+    # ExecStart … --no-daemon ${mpdConf}). Stąd jawna usługa użytkownika
+    # (systemd.user.services, NixOS nixos/modules/system/boot/systemd/user.nix)
+    # na config archenemy: mpd bierze plik konfiguracji jako argument pozycyjny
+    # (src/CommandLine.cxx).
+    MPD_NIX_DECL="declare it in configuration.nix (it reads archenemy's ~/.config/mpd/mpd.conf):
+      systemd.user.services.mpd = { description = \"Music Player Daemon (archenemy config)\";
+        wantedBy = [ \"default.target\" ]; serviceConfig.ExecStart = \"\${pkgs.mpd}/bin/mpd --no-daemon %h/.config/mpd/mpd.conf\"; };
+      then nixos-rebuild switch. Not home-manager services.mpd: it generates its own mpd.conf."
     if systemctl is-enabled --quiet mpd.service 2>/dev/null || systemctl is-active --quiet mpd.service 2>/dev/null; then
         echo -e "  ${YELLOW}⚠ mpd runs as a SYSTEM service — skipping the user service${NC}"
         echo -e "    (two mpd instances conflict over port 6600 and the sound card). Left as it is."
@@ -1444,44 +1541,84 @@ if command -v mpd >/dev/null 2>&1; then
         # (src/Listen.cxx) — mpd bez hasła słucha w całej sieci, a instalator
         # mówił „already enabled” (audyt 2026-11-05, S13). Wyboru użytkownika
         # nie zmieniamy: mówimy wprost i podajemy komendę.
-        echo -e "  ${YELLOW}⚠ mpd.socket (user) is enabled: socket activation listens on port 6600 on ALL interfaces${NC}"
-        echo -e "    and ignores bind_to_address \"localhost\" from mpd.conf, so mpd (no password) is reachable"
-        echo -e "    from your network unless a firewall blocks the port. To keep it local:"
-        echo -e "    systemctl --user disable --now mpd.socket && systemctl --user enable --now mpd.service"
-        SUMMARY_SKIPPED+=("mpd.socket listens on port 6600 on all interfaces (bind_to_address ignored) — to keep mpd local: systemctl --user disable --now mpd.socket && systemctl --user enable --now mpd.service")
-    elif systemctl --user is-enabled --quiet mpd.service 2>/dev/null; then
-        echo -e "  ${GREEN}✓ mpd user service already enabled${NC}"
+        if [[ "$PLATFORM" == arch ]]; then
+            echo -e "  ${YELLOW}⚠ mpd.socket (user) is enabled: socket activation listens on port 6600 on ALL interfaces${NC}"
+            echo -e "    and ignores bind_to_address \"localhost\" from mpd.conf, so mpd (no password) is reachable"
+            echo -e "    from your network unless a firewall blocks the port. To keep it local:"
+            echo -e "    systemctl --user disable --now mpd.socket && systemctl --user enable --now mpd.service"
+            SUMMARY_SKIPPED+=("mpd.socket listens on port 6600 on all interfaces (bind_to_address ignored) — to keep mpd local: systemctl --user disable --now mpd.socket && systemctl --user enable --now mpd.service")
+        else
+            # D7F R5 (przegląd Codexa D7): poza Archem jednostka nie jest ta
+            # z pakietu Archa (home-manager: ListenStream = listenAddress:port,
+            # domyślnie 127.0.0.1) — o ekspozycji mówimy dopiero po odczycie
+            # Listen; bez odczytu porada warunkowa.
+            MPD_LISTEN="$(systemctl --user show -p Listen --value mpd.socket 2>/dev/null)" || MPD_LISTEN=""
+            MPD_EXPOSED=unknown; MPD_ADDRS=""
+            read -ra MPD_TOKENS <<< "$MPD_LISTEN"
+            for t in "${MPD_TOKENS[@]}"; do
+                [[ "$t" == \(* ]] && continue
+                MPD_ADDRS+="${MPD_ADDRS:+ }$t"
+                if [[ "$t" =~ ^(127\.[0-9.]+|\[::1\]|localhost):[0-9]+$ || "$t" == /* || "$t" == @* ]]; then
+                    [[ "$MPD_EXPOSED" == yes ]] || MPD_EXPOSED=no
+                else
+                    MPD_EXPOSED=yes
+                fi
+            done
+            if [[ "$PLATFORM" == nixos ]]; then
+                MPD_FIX="remove the socket from your configuration — home-manager: services.mpd.network.startWhenNeeded = false; NixOS: systemd.user.sockets.mpd.enable = false; — then rebuild, and for the user service $MPD_NIX_DECL"
+                MPD_FIX_SHORT="remove it from your NixOS/home-manager configuration (services.mpd.network.startWhenNeeded = false; or systemd.user.sockets.mpd.enable = false;) and rebuild"
+            else
+                MPD_FIX="systemctl --user disable --now mpd.socket && systemctl --user enable --now mpd.service"
+                MPD_FIX_SHORT="$MPD_FIX"
+            fi
+            case "$MPD_EXPOSED" in
+                yes)
+                    echo -e "  ${YELLOW}⚠ mpd.socket (user) is enabled and listens on ${MPD_ADDRS}: mpd (no password) is reachable from your network${NC}"
+                    echo -e "    unless a firewall blocks the port (socket activation ignores bind_to_address \"localhost\"). To keep it local:"
+                    echo -e "    $MPD_FIX"
+                    SUMMARY_SKIPPED+=("mpd.socket listens on ${MPD_ADDRS} (bind_to_address ignored) — to keep mpd local, ${MPD_FIX_SHORT}") ;;
+                no)
+                    echo -e "  mpd.socket (user) is enabled and listens only locally (${MPD_ADDRS}) — left as it is." ;;
+                *)
+                    echo -e "  ${YELLOW}⚠ mpd.socket (user) is enabled; archenemy could not read what it listens on.${NC}"
+                    echo -e "    Check: systemctl --user show -p Listen mpd.socket — if it shows [::]:6600 or 0.0.0.0:6600, mpd (no password)"
+                    echo -e "    is reachable from your network (socket activation ignores bind_to_address \"localhost\"). Then, to keep it local:"
+                    echo -e "    $MPD_FIX"
+                    SUMMARY_SKIPPED+=("mpd.socket — check what it listens on (systemctl --user show -p Listen mpd.socket); if [::]:6600 or 0.0.0.0:6600: ${MPD_FIX_SHORT}") ;;
+            esac
+        fi
+    elif svc_check --user mpd.service; MPD_SVC=$?; [[ $MPD_SVC -ne 2 ]]; then
+        # D7: ✓ dopiero po enabled + active (dotąd samo is-enabled).
+        if [[ $MPD_SVC -eq 0 ]]; then
+            echo -e "  ${GREEN}✓ mpd user service already enabled${NC}"
+        else
+            svc_dead "mpd user service" "systemctl --user status mpd; journalctl --user -u mpd"
+        fi
     elif [[ "$PLATFORM" == nixos ]]; then
-        # P3 z przeglądu D5: `systemctl --user enable mpd` zakłada jednostkę
-        # z pakietu, a jednostek pakietów NixOS nie ładuje z samego
-        # environment.systemPackages (do tego jest systemd.packages; nixpkgs
-        # pkgs/by-name/mp/mpd/package.nix ustawia tylko systemd_system_unit_dir
-        # w $out) — nie zgadujemy, deklarujemy; services.mpd z home-managera pisze WŁASNY
-        # mpd.conf do sklepu (modules/services/mpd.nix: ExecStart … --no-daemon
-        # ${mpdConf}). Stąd jawna usługa użytkownika (systemd.user.services, NixOS
-        # nixos/modules/system/boot/systemd/user.nix) na config archenemy: mpd
-        # bierze plik konfiguracji jako argument pozycyjny (src/CommandLine.cxx).
-        manual_step "mpd user service" "declare it in configuration.nix (it reads archenemy's ~/.config/mpd/mpd.conf):
-      systemd.user.services.mpd = { description = \"Music Player Daemon (archenemy config)\";
-        wantedBy = [ \"default.target\" ]; serviceConfig.ExecStart = \"\${pkgs.mpd}/bin/mpd --no-daemon %h/.config/mpd/mpd.conf\"; };
-      then nixos-rebuild switch. Not home-manager services.mpd: it generates its own mpd.conf."
+        manual_step "mpd user service" "$MPD_NIX_DECL"
+        SUMMARY_SKIPPED+=("mpd user service — not done on NixOS: declare systemd.user.services.mpd (see above), then nixos-rebuild switch")
     elif [[ "$PLATFORM" != arch ]]; then
-        # Usługi poza Archem: etap D7.
-        manual_step "mpd user service" "systemctl --user enable --now mpd"
+        # Fedora: usługi zostają ręczne (D7); pakiet mpd ma jednostkę użytkownika.
+        manual_step "mpd user service" "systemctl --user enable --now mpd.service" summary
     else
         read -rp "  Enable mpd as your user service now (systemctl --user enable --now mpd)? [y/N]: " ans
         if [[ "$ans" =~ ^[Yy]$ ]]; then
-            if systemctl --user enable --now mpd.service; then
+            if ! systemctl --user enable --now mpd.service; then
+                echo -e "  ${RED}✗ systemctl --user enable --now mpd.service failed — check: journalctl --user -u mpd${NC}"
+                SUMMARY_SKIPPED+=("mpd user service (enable failed — see journalctl --user -u mpd)")
+            elif svc_check --user mpd.service; then
                 echo -e "  ${GREEN}✓ mpd.service (user) enabled${NC}"
                 SUMMARY_DONE+=("mpd user service enabled")
             else
-                echo -e "  ${RED}✗ systemctl --user enable --now mpd.service failed — check: journalctl --user -u mpd${NC}"
-                SUMMARY_SKIPPED+=("mpd user service (enable failed — see journalctl --user -u mpd)")
+                # Kod 0 bez efektu (D7): nie enabled albo nie działa po starcie.
+                echo -e "  ${RED}✗ mpd.service (user) is not enabled and running after systemctl --user enable --now — check: systemctl --user status mpd; journalctl --user -u mpd${NC}"
+                SUMMARY_SKIPPED+=("mpd user service (not running after enable — check: systemctl --user status mpd; journalctl --user -u mpd)")
             fi
         else
             SUMMARY_SKIPPED+=("mpd user service not enabled (your choice): systemctl --user enable --now mpd")
         fi
     fi
+    # <<< 8l: usługa mpd <<<
 fi
 
 if command -v ncmpcpp >/dev/null 2>&1; then
@@ -1557,13 +1694,20 @@ case "$SHELL_RES" in
     added|updated)
         echo -e "  ${GREEN}✓ ~/.bashrc loads the shared file (archenemy block; backup: ${SHELL_BAK/#$HOME/\~})${NC}"
         SUMMARY_DONE+=("Your ~/.bashrc loads the shared shell file (backup: ${SHELL_BAK/#$HOME/\~})") ;;
+    managed)
+        echo -e "  ${YELLOW}⚠ ~/.bashrc is managed by home-manager (link into /nix/store), left as it is.${NC}"
+        echo -e "    Add these lines to programs.bash.initExtra in your home-manager configuration, then run home-manager switch:"
+        rc_block_text bash | sed 's/^/      /'
+        SUMMARY_SKIPPED+=("Your ~/.bashrc comes from home-manager: add the archenemy block (shown in step [8m]) to programs.bash.initExtra") ;;
     *)
         echo -e "  ${YELLOW}⚠ ~/.bashrc has the start of the archenemy block without its end, left as it is: fix it by hand.${NC}"
         SUMMARY_SKIPPED+=("Your ~/.bashrc has a broken archenemy block (no '$SHELL_BLOCK_END' line) — fix it by hand") ;;
 esac
 # ~/.zshrc tylko odświeżamy, gdy blok już w nim jest; dopisuje go Super+A → [h].
 if rc_block_present "$ZSHRC"; then
-    rc_block_ensure "$ZSHRC" zsh >/dev/null 2>&1
+    if [[ "$(rc_block_ensure "$ZSHRC" zsh 2>/dev/null)" == managed ]]; then
+        SUMMARY_SKIPPED+=("Your ~/.zshrc comes from home-manager and has an old archenemy block: update it in programs.zsh.initContent (Super+A → [h] shows the lines)")
+    fi
 elif [[ "$(basename "${SHELL:-}")" == zsh || -e "$ZSHRC" ]]; then
     SUMMARY_SKIPPED+=("Your ~/.zshrc does not load the shared shell file yet: Super+A → [h] → switch to zsh")
 fi
@@ -1580,12 +1724,17 @@ case "$ALIAS_STATE" in
         fi ;;
     own)  echo -e "  ${YELLOW}⚠ you already have your own 'archenemy' alias, left as it is.${NC}" ;;
     legacy*)
-        if SHELL_BAK="$(archenemy_alias_move "${ALIAS_STATE#legacy }")"; then
-            echo -e "  ${GREEN}✓ the 'archenemy' command moved to the shared file (works in zsh too; backup: ${SHELL_BAK/#$HOME/\~})${NC}"
-            SUMMARY_DONE+=("'archenemy' command moved to the shared shell file")
-        else
-            echo -e "  ${YELLOW}⚠ Could not move the 'archenemy' command, it stays where it was.${NC}"
-        fi ;;
+        SHELL_BAK="$(archenemy_alias_move "${ALIAS_STATE#legacy }")"
+        case $? in
+            0)  echo -e "  ${GREEN}✓ the 'archenemy' command moved to the shared file (works in zsh too; backup: ${SHELL_BAK/#$HOME/\~})${NC}"
+                SUMMARY_DONE+=("'archenemy' command moved to the shared shell file") ;;
+            2)  # Plik z home-managera: bez kopii, bez zapisu, alias zostaje (L1).
+                ALIAS_RC="${ALIAS_STATE#legacy }"
+                echo -e "  ${YELLOW}⚠ ${ALIAS_RC/#$HOME/\~} is managed by home-manager: the old 'archenemy' alias stays there.${NC}"
+                echo -e "    Remove it from your home-manager configuration and re-run install.sh to add it to the shared file."
+                SUMMARY_SKIPPED+=("'archenemy' command stays in your home-manager ${ALIAS_RC/#$HOME/\~} — remove the old alias there, then re-run install.sh") ;;
+            *)  echo -e "  ${YELLOW}⚠ Could not move the 'archenemy' command, it stays where it was.${NC}" ;;
+        esac ;;
     *)
         read -rp "  Add the 'archenemy' command (opens the Super+A menu in the terminal, bash and zsh)? [Y/n]: " ans_alias
         if [[ "$ans_alias" =~ ^[Nn]$ ]]; then
@@ -1599,7 +1748,8 @@ case "$ALIAS_STATE" in
         fi ;;
 esac
 SHELL_MOVABLE="$(rc_migrate_preview "$BASHRC" | grep -cv '^[[:space:]]*#')"
-if (( SHELL_MOVABLE > 0 )); then
+# ~/.bashrc z home-managera: [h] → 3 i tak niczego z niego nie przenosi.
+if (( SHELL_MOVABLE > 0 )) && ! rc_store_managed "$BASHRC"; then
     SUMMARY_SKIPPED+=("$SHELL_MOVABLE line(s) of your ~/.bashrc (aliases, exports) stay bash-only until you move them: Super+A → [h] → 3")
 fi
 
@@ -1620,6 +1770,15 @@ echo -e "${CYAN}[9] Creating symlinks for rice '$TARGET_RICE'...${NC}"
 # biblioteka kończy się `exit` przy błędzie, a instalator ma iść dalej.
 SWITCH_RICE_LIB="$ARCHENEMY_DIR/scripts/changing-theme-scripts/lib/switch-rice.sh"
 RICES_REAL="$(readlink -f "$RICES_DIR")"
+# D10: home-manager (dowiązania do /nix/store) w miejscu folderu rice'a, w nim
+# albo jako całe ~/.config → nie wołamy biblioteki wcale (ona też by odmówiła
+# z kodem 3): żadnego sprzątania, .bak, linku ani .current_rice, tylko porada.
+HM_HITS=()
+if [[ -f "$ARCHENEMY_DIR/scripts/lib/hm-conflict.sh" ]]; then
+    # shellcheck source=../scripts/lib/hm-conflict.sh
+    source "$ARCHENEMY_DIR/scripts/lib/hm-conflict.sh"
+    mapfile -t HM_HITS < <(hm_rice_conflicts "$RICES_DIR/$TARGET_RICE" "$CONFIG_DIR")
+fi
 LINK_PRE_BAK=()   # cudze rzeczy, które biblioteka zaraz odłoży do .bak (do komunikatu)
 for src in "$RICES_DIR/$TARGET_RICE"/*/; do
     [[ -d "$src" ]] || continue
@@ -1633,7 +1792,14 @@ for src in "$RICES_DIR/$TARGET_RICE"/*/; do
 done
 
 LINK_FAIL=0
-if RICE_NAME="$TARGET_RICE" SWITCH_RICE_LINK_ONLY=1 bash "$SWITCH_RICE_LIB"; then
+if (( ${#HM_HITS[@]} > 0 )); then
+    for name in "${HM_HITS[@]}"; do
+        echo -e "  ${YELLOW}⚠ ${name/#$HOME/\~} is managed by home-manager (link into /nix/store), left as it is.${NC}"
+    done
+    hm_advice "${HM_HITS[@]}" | sed 's/^/    /'
+    SUMMARY_SKIPPED+=("Rice '$TARGET_RICE' NOT linked: home-manager manages ${HM_HITS[0]/#$HOME/\~} — remove it from your home-manager configuration, run home-manager switch, then run install.sh again")
+    LINK_FAIL=2   # podsumowanie już ma wpis z poradą
+elif RICE_NAME="$TARGET_RICE" SWITCH_RICE_LINK_ONLY=1 bash "$SWITCH_RICE_LIB"; then
     # Sukces = zaobserwowany link, nie kod wyjścia biblioteki.
     for src in "$RICES_DIR/$TARGET_RICE"/*/; do
         [[ -d "$src" ]] || continue
@@ -1655,7 +1821,7 @@ else
 fi
 if [[ $LINK_FAIL -eq 0 ]]; then
     SUMMARY_DONE+=("Rice '$TARGET_RICE' symlinked into ~/.config")
-else
+elif [[ $LINK_FAIL -eq 1 ]]; then
     SUMMARY_SKIPPED+=("Rice '$TARGET_RICE' NOT fully linked — run scripts/changing-theme-scripts/$TARGET_RICE.sh (Super+T)")
 fi
 echo ""
@@ -1670,6 +1836,12 @@ echo -e "  ${GREEN}✓ Scripts made executable.${NC}"
 
 # Screenshots directory (hyprshot output)
 mkdir -p "$HOME/Screenshots"
+
+# Logo fastfetcha idzie za „system logo” (Super+A → [l]): plik warstwy
+# maszynowej data/fastfetch-logo.txt odtwarzany przy każdym biegu (tryb
+# archenemy = znak Æ, tryb distro = brak pliku). Cicho; porażka nie
+# zatrzymuje instalacji — fastfetch pokazuje wtedy logo dystrybucji.
+bash "$ARCHENEMY_DIR/scripts/waybar/launcher-logo.sh" sync 2>/dev/null || true
 
 # Tapeta: przy pierwszej instalacji pierwszy plik z wallpapers/, żeby hyprpaper
 # miał poprawny config od pierwszego startu; przy ponownym biegu (zalecanym po
@@ -1780,7 +1952,9 @@ echo ""
 # paruje je przełącznik Super+W), pozostałe → m-<nazwa>. Wynik do
 # wallpapers/dither-flux/generated/ (poza gitem). Czysty Python liczy kilka
 # minut, więc generowanie idzie W TLE — instalator nie czeka; pliki pojawiają
-# się w Super+W, gdy będą gotowe. Idempotentne: gotowe pliki pomijane.
+# się w Super+W, gdy będą gotowe. Idempotentne: gotowe pliki pomijane, a pliki
+# pod monitory spoza data/monitors (i nieużywane w zapisanym wyborze) idą do
+# ukrytego generated/.bak-* (dither_flux_prune; zostaje tylko ostatni .bak-*).
 
 echo -e "${CYAN}[9.7] Generating dither-flux wallpapers for detected monitors...${NC}"
 
@@ -1789,6 +1963,17 @@ FLUX_OUT="$ARCHENEMY_DIR/wallpapers/dither-flux/generated"
 if command -v python3 &>/dev/null && [[ -f "$FLUX_GEN" ]]; then
     source "$ARCHENEMY_DIR/scripts/wallpapers/lib/dither-flux-sizes.sh"
     dither_flux_plan "$DATA_DIR/monitors" "$FLUX_OUT"
+    # Pliki pod monitory, których już nie ma, wychodzą z Super+W (do ukrytego
+    # generated/.bak-*, nie rm) — inaczej każdy bieg z innym układem dokładał
+    # trzy kafle tego samego obrazu (zgłoszenie 2026-11-24).
+    dither_flux_prune "$DATA_DIR/monitors" "$FLUX_OUT"
+    if (( FLUX_PRUNED > 0 )); then
+        echo -e "  ${GREEN}✓ moved $FLUX_PRUNED wallpaper(s) for monitors no longer configured to ${FLUX_PRUNE_DIR#"$ARCHENEMY_DIR"/}${NC}"
+        SUMMARY_DONE+=("dither-flux: $FLUX_PRUNED old wallpaper(s) moved out of Super+W (${FLUX_PRUNE_DIR#"$ARCHENEMY_DIR"/})")
+    fi
+    if (( FLUX_BAK_REMOVED > 0 )); then
+        echo -e "  ${GREEN}✓ removed $FLUX_BAK_REMOVED older backup folder(s) — only the latest generated/.bak-* is kept${NC}"
+    fi
     for _flux in "${FLUX_READY[@]}"; do
         echo -e "  ${GREEN}✓ $_flux — already generated${NC}"
     done
@@ -1876,23 +2061,29 @@ else
 fi
 
 # NetworkManager to twarde wymaganie (moduł sieci waybara, Super+N) — pomijamy
-# tylko, gdy już jest włączony.
-if systemctl is-enabled --quiet NetworkManager 2>/dev/null; then
-    echo -e "  ${GREEN}✓ NetworkManager already enabled.${NC}"
+# tylko, gdy już jest włączony I działa (D7: dotąd samo is-enabled dawało ✓).
+# Włączony, ale martwy: ostrzeżenie bez pytania i bez zmian.
+if svc_check NetworkManager; NM_SVC=$?; [[ $NM_SVC -ne 2 ]]; then
+    if [[ $NM_SVC -eq 0 ]]; then
+        echo -e "  ${GREEN}✓ NetworkManager already enabled.${NC}"
+    else
+        svc_dead "NetworkManager" "systemctl status NetworkManager (network module and Super+N need it)"
+    fi
 elif [[ "$PLATFORM" == fedora ]]; then
-    manual_step "NetworkManager" "sudo systemctl enable --now NetworkManager (network module and Super+N need it)" summary
+    manual_step "NetworkManager" "$(pkg_hint networkmanager) && sudo systemctl enable --now NetworkManager.service (network module and Super+N need it; it takes over from iwd/systemd-networkd)" summary
 elif [[ "$PLATFORM" == nixos ]]; then
     manual_step "NetworkManager" "networking.networkmanager.enable = true; (network module and Super+N need it)" summary
 else
     echo -e "  ${YELLOW}Warning: if you use iwd/systemd-networkd, NetworkManager will take over networking.${NC}"
     read -rp "Enable NetworkManager (required by the network module)? [Y/n]: " ans
     if [[ ! "$ans" =~ ^[Nn]$ ]]; then
-        # Sukces = usługa realnie włączona (is-enabled), nie kod systemctl.
-        if sudo systemctl enable --now NetworkManager && systemctl is-enabled --quiet NetworkManager; then
+        # Sukces = usługa realnie włączona I działa (is-enabled + is-active, D7),
+        # nie kod systemctl.
+        if sudo systemctl enable --now NetworkManager && svc_check NetworkManager; then
             echo -e "  ${GREEN}✓ NetworkManager enabled.${NC}"
             SUMMARY_DONE+=("NetworkManager enabled")
         else
-            echo -e "  ${RED}✗ NetworkManager NOT enabled — check: systemctl status NetworkManager${NC}"
+            echo -e "  ${RED}✗ NetworkManager NOT enabled and running — check: systemctl status NetworkManager${NC}"
             SUMMARY_SKIPPED+=("NetworkManager — enable failed (network module and Super+N will not work): sudo systemctl enable --now NetworkManager")
         fi
     else
@@ -1903,8 +2094,9 @@ fi
 # Bluetooth jest opcjonalny; osobny instalator weryfikuje stan przed flagą.
 # Pomocnik instaluje bluez/bluetui pacmanem i włącza usługę — tylko Arch bez flagi.
 case "$PLATFORM:$SKIP_PACKAGES" in
-    fedora:*) manual_step "Bluetooth (optional)" "sudo dnf install bluez && sudo systemctl enable --now bluetooth; bluetui: see README" ;;
-    nixos:*)  manual_step "Bluetooth (optional)" "hardware.bluetooth.enable = true; plus pkgs.bluetui" ;;
+    # Te same instrukcje wypisuje sam pomocnik uruchomiony wprost (brama D7, kod 2).
+    fedora:*) manual_step "Bluetooth (optional)" "sudo dnf install bluez dbus-tools && sudo systemctl enable --now bluetooth.service; bluetui: $(pkg_hint bluetui); bar icon: touch ~/archenemy/data/bluetooth-enabled.dat" ;;
+    nixos:*)  manual_step "Bluetooth (optional)" "hardware.bluetooth.enable = true; plus pkgs.bluetui, nixos-rebuild switch; bar icon: touch ~/archenemy/data/bluetooth-enabled.dat" ;;
     *:1)      manual_step "Bluetooth (optional)" "bash ~/archenemy/install/bluetooth-installation.sh" ;;
     *)
 read -rp "Set up Bluetooth and its bar icon (bluez, bluez-utils, bluetui)? [y/N]: " ans
@@ -1939,18 +2131,78 @@ fi
         ;;
 esac
 
+# Ekran logowania (SDDM) i menu startu (GRUB) w wyglądzie rice'a — opcjonalne.
+# Pomocnik sam sprawdza, co dotyczy maszyny (SDDM jako menedżer logowania,
+# GRUB jako bootloader), nie zastępuje cudzego motywu bez osobnego „y”, pyta
+# osobno o usługę przełączającą i ma własną drogę powrotu (--remove). Działa
+# tylko na Archu (ścieżki /boot/grub, grub-mkconfig); --skip-packages nie ma
+# tu znaczenia — pomocnik niczego nie instaluje pacmanem.
+case "$PLATFORM" in
+    fedora) manual_step "Login screen and boot menu themes (optional)" "this helper only knows the Arch layout; theme sources: src/system-theme/ (build.sh)" ;;
+    nixos)  manual_step "Login screen and boot menu themes (optional)" "set services.displayManager.sddm.theme and boot.loader.grub.theme; theme sources: src/system-theme/ (build.sh)" ;;
+    *)
+read -rp "Theme the login screen (SDDM) and boot menu (GRUB) like your rice? [y/N]: " ans
+if [[ "$ans" =~ ^[Yy]$ ]]; then
+    if bash "$ARCHENEMY_DIR/install/system-theme-installation.sh" --confirmed; then
+        SUMMARY_DONE+=("Login screen and boot menu themes: finished (details above; undo: bash ~/archenemy/install/system-theme-installation.sh --remove)")
+    else
+        SUMMARY_SKIPPED+=("Login screen and boot menu themes — setup incomplete (details above; retry: bash ~/archenemy/install/system-theme-installation.sh)")
+    fi
+fi
+        ;;
+esac
+
 # Audio: pavucontrol i moduł głośności waybara mówią po PulseAudio — serwer
 # dostarcza pipewire-pulse (socket użytkownika, na Archu włączany presetem).
+# D7: ✓ dopiero po odczycie active I enabled; działający, ale niewłączony
+# (po ponownym zalogowaniu nie wstanie) = ostrzeżenie, bez zmian.
+AUDIO_UNITS=(pipewire.socket pipewire-pulse.socket wireplumber.service)
+audio_units_ok() {
+    local u
+    for u in "${AUDIO_UNITS[@]}"; do svc_check --user "$u" || return 1; done
+}
+# D7F R1 (przegląd Codexa): „already running” = TA SAMA jednostka pulse
+# (socket albo usługa) enabled i active ORAZ backend: pipewire (socket albo
+# usługa) i wireplumber.service, każdy enabled i active. Dawne „(socket LUB
+# usługa active) I (socket LUB usługa enabled)” dawało ✓ dla aktywnego, ale
+# wyłączonego socketu przy martwej włączonej usłudze, a backendu nie czytało.
+audio_backend_ok() {
+    { svc_check --user pipewire.socket || svc_check --user pipewire.service; } \
+        && svc_check --user wireplumber.service
+}
 if systemctl --user is-active --quiet pipewire-pulse.socket \
    || systemctl --user is-active --quiet pipewire-pulse.service; then
-    echo -e "  ${GREEN}✓ Audio (pipewire-pulse) already running.${NC}"
+    if svc_check --user pipewire-pulse.socket || svc_check --user pipewire-pulse.service; then
+        if audio_backend_ok; then
+            echo -e "  ${GREEN}✓ Audio (pipewire-pulse) already running.${NC}"
+        else
+            echo -e "  ${YELLOW}⚠ Audio: pipewire-pulse is running, but its backend (pipewire, wireplumber) is not enabled and running. Check: systemctl --user status pipewire.socket wireplumber.service${NC}"
+            SUMMARY_SKIPPED+=("Audio — pipewire/wireplumber not enabled and running, check: systemctl --user status pipewire.socket wireplumber.service")
+        fi
+    elif systemctl --user is-enabled --quiet pipewire-pulse.socket 2>/dev/null \
+         || systemctl --user is-enabled --quiet pipewire-pulse.service 2>/dev/null; then
+        # Coś jest enabled, coś active — ale nie ta sama jednostka.
+        echo -e "  ${YELLOW}⚠ Audio (pipewire-pulse): no unit is both enabled and running (the running one will not start at the next login). Check: systemctl --user status pipewire-pulse.socket pipewire-pulse.service${NC}"
+        SUMMARY_SKIPPED+=("Audio (pipewire-pulse) — no unit both enabled and running, check: systemctl --user status pipewire-pulse.socket pipewire-pulse.service")
+    else
+        echo -e "  ${YELLOW}⚠ Audio (pipewire-pulse) is running, but not enabled — it will not start at the next login. Check: systemctl --user status pipewire-pulse.socket${NC}"
+        SUMMARY_SKIPPED+=("Audio (pipewire-pulse) — running but not enabled, check: systemctl --user status pipewire-pulse.socket")
+    fi
 elif [[ "$PLATFORM" == nixos ]]; then
     manual_step "Audio (pipewire-pulse)" "services.pipewire.enable = true; services.pipewire.pulse.enable = true;" summary
 elif [[ "$PLATFORM" != arch ]]; then
-    manual_step "Audio (pipewire-pulse)" "systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service" summary
-elif systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service &>/dev/null; then
-    echo -e "  ${GREEN}✓ pipewire-pulse started.${NC}"
-    SUMMARY_DONE+=("Audio: pipewire-pulse started")
+    # Fedora: pakiet RPM to pipewire-pulseaudio, jednostki jak na Archu.
+    manual_step "Audio (pipewire-pulse)" "$(pkg_hint pipewire-pulse) wireplumber, then: systemctl --user enable --now ${AUDIO_UNITS[*]}" summary
+elif systemctl --user enable --now "${AUDIO_UNITS[@]}" &>/dev/null; then
+    if audio_units_ok; then
+        echo -e "  ${GREEN}✓ pipewire-pulse started.${NC}"
+        SUMMARY_DONE+=("Audio: pipewire-pulse started")
+    else
+        # Kod 0 bez efektu albo częściowy start (D7).
+        echo -e "  ${YELLOW}⚠ Audio: systemctl returned success, but ${AUDIO_UNITS[*]} are not all enabled and running.${NC}"
+        echo -e "    Check: systemctl --user status ${AUDIO_UNITS[*]} — or log out and back in."
+        SUMMARY_SKIPPED+=("audio: pipewire-pulse not running after enable — check: systemctl --user status ${AUDIO_UNITS[*]}")
+    fi
 else
     echo -e "  ${YELLOW}⚠ Could not start pipewire-pulse — log out and back in.${NC}"
     SUMMARY_SKIPPED+=("audio: pipewire-pulse (re-login required)")

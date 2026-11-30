@@ -4,6 +4,8 @@
 # =============================================
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=tests/lib/timing.sh
+source "$REPO/tests/lib/timing.sh"
 # shellcheck source=lib/environment.sh
 source "$REPO/tests/lib/environment.sh"
 T=$(mktemp -d)
@@ -19,6 +21,8 @@ import socket
 import subprocess
 import sys
 import time
+sys.path.insert(0, str(Path(os.environ["DOCTOR_SOURCE"]) / "tests/lib"))
+from test_timing import seconds
 
 root = Path(os.environ['DOCTOR_TEST_TREE'])
 source = Path(os.environ['DOCTOR_SOURCE'])
@@ -34,6 +38,10 @@ for name in ['scripts/archenemy-doctor.sh', 'scripts/appbinds/appbinds.sh',
     shutil.copy2(source / name, path)
 (repo / 'packages').mkdir()
 (repo / 'packages/requirements-pacman.txt').write_text('# fixture\nhyprland\nwaybar\n')
+(repo / 'packages/requirements-aur.txt').write_text('# fixture\nbrave-bin\n')
+# D9: platforma z jawnego os-release, nie z hosta.
+(root / 'os-release').write_text('NAME="Arch Linux"\nID=arch\n')
+os.environ.update(ARCHENEMY_TEST='1', ARCHENEMY_OS_RELEASE=str(root / 'os-release'))
 (repo / 'rices/white-blue/hypr').mkdir(parents=True)
 (home / '.config').mkdir()
 (home / '.config/hypr').symlink_to(repo / 'rices/white-blue/hypr')
@@ -61,7 +69,7 @@ esac
 ''',
 'pacman': '''#!/usr/bin/env bash
 [[ "$*" == -Qq ]] || exit 92
-printf 'hyprland\\n'
+printf 'hyprland\\nbrave-bin\\n'
 [[ "${DOCTOR_CASE:-}" == packages ]] || echo waybar
 ''',
 'hyprctl': '''#!/usr/bin/env bash
@@ -123,8 +131,10 @@ def check(case='', full=False, running=True, expected=0, entry=False):
     if full:
         cmd.append('--full')
     start = time.monotonic()
-    result = subprocess.run(cmd, env=current_env, capture_output=True, text=True, timeout=5)
-    assert time.monotonic() - start < 5, 'deadline exceeded'
+    result = subprocess.run(cmd, env=current_env, capture_output=True, text=True, timeout=seconds(10))
+    elapsed = time.monotonic() - start
+    assert elapsed < 5, f'KONTRAKT: doctor < 5 s; {case=}, zmierzono {elapsed:.3f} s'
+    print(f'  ✓ KONTRAKT: doctor {case or "healthy"} {elapsed:.3f} s < 5 s')
     assert result.returncode == expected, (case, result.returncode, result.stdout, result.stderr)
     assert not result.stderr, result.stderr
     assert snapshot() == before, 'diagnostics wrote to the isolated tree'
@@ -153,7 +163,9 @@ env.pop('DOCTOR_BRANCH')
 (bin_dir / 'pacman').rename(bin_dir / 'pacman.disabled')
 old_path = env['PATH']
 env['PATH'] = str(bin_dir)
-assert 'pacman not available' in check('no-pacman', running=False)
+# D9: brak pacmana to niepełna kontrola (problem, kod 1), nie „Missing: 0”.
+out = check('no-pacman', running=False, expected=1)
+assert 'Package check: unavailable' in out and 'Problem: pacman not available' in out, out
 env['PATH'] = old_path
 (bin_dir / 'pacman.disabled').rename(bin_dir / 'pacman')
 (home / '.config/hypr').unlink()
@@ -178,7 +190,7 @@ assert '0 problems found' in check()
 for active, missing in [('white-blue_beta', False), ('tron', True)]:
     (repo / '.current_rice').write_text(active + '\n')
     result = subprocess.run(['bash', str(repo / 'scripts/hypr/machine-layer-check.sh'), '--doctor'],
-                            env=env, capture_output=True, text=True, timeout=2)
+                            env=env, capture_output=True, text=True, timeout=seconds(2))
     assert result.returncode == int(missing), (active, result)
     assert not result.stdout and not result.stderr
 (repo / '.current_rice').write_text('white-blue\n')
@@ -229,7 +241,7 @@ assert not sentinel.exists()
 private_repo = home / 'SERIAL-EDID-PRIVATE-123' / 'checkout'
 shutil.copytree(repo, private_repo, symlinks=True)
 result = subprocess.run(['bash', str(private_repo / 'scripts/archenemy-doctor.sh')],
-                        env=env, capture_output=True, text=True, timeout=5)
+                        env=env, capture_output=True, text=True, timeout=seconds(10))
 assert not result.stderr and 'Path: [checkout path withheld]' in result.stdout
 assert 'SERIAL-EDID-PRIVATE-123' not in result.stdout
 print('Doctor: all isolated checks passed')

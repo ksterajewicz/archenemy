@@ -15,6 +15,11 @@
 #   rices/ przed podlinkowaniem nowego (brak wycieku poprzedniego rice'a).
 #   T7 (audyt 2026-11-05): zajęta blokada musi kończyć się kodem 1 bez
 #   zmiany rice'a — mutant „kod 0” przechodził cały run-all.
+#   yang (2026-11-20): prawdziwe stuby yin.sh → yang.sh na kopii rices/:
+#   każdy folder yang podlinkowany, nic z yin, launcher/rofi/hyprlock yang.
+#   R3 (2026-11-24): własny ~/.config/zsh (ZDOTDIR) zostaje nietknięty,
+#   wygląd zsh idzie do ~/.config/archenemy-zsh; migracja starego
+#   dowiązania ~/.config/zsh → rices/ i przywrócenie kopii zsh.bak-<czas>.
 #   Uruchom: bash tests/switch-rice.sh   (kod 0 = wszystko przeszło)
 # =============================================
 
@@ -34,7 +39,8 @@ check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
 # ─── atrapy ──────────────────────────────────────────────────────────────────
 mkdir -p "$T/bin"
-for c in makoctl pkill; do printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/$c"; done
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/makoctl"
+printf '#!/usr/bin/env bash\necho "pkill $*" >> "$MOCK_LOG"\nexit 0\n' > "$T/bin/pkill"
 # hyprctl: log wywołań; plik $MOCK_BROKEN = config rice'a beta ma błąd, widoczny
 # w configerrors od chwili podlinkowania (Hyprland z autoreloadem czyta zmiany
 # przez inotify jeszcze przed `hyprctl reload`).
@@ -139,7 +145,17 @@ echo "== kolejność skutków: flux-wall startuje już dla nowego rice'a (T9)"
 sw alfa; : > "$MOCK_LOG"; sw beta
 check "autostart flux-walla widzi .current_rice = beta"  'grep -qx "FLUXWALL autostart rice=beta" "$MOCK_LOG"'
 check "autostart przed powiadomieniem o wyniku"          '[[ "$(grep -n "^FLUXWALL" "$MOCK_LOG" | cut -d: -f1)" -lt "$(grep -n "^NOTIFY" "$MOCK_LOG" | tail -1 | cut -d: -f1)" ]]'
-check "bez sesji Hyprlanda: bez reloadu, Rice applied"   '! grep -q "^hyprctl reload" "$MOCK_LOG" && grep -q "NOTIFY: archenemy Rice .beta. applied" "$MOCK_LOG"'
+check "bez sesji Hyprlanda: bez reloadu, Rice applied"   '! grep -q "^hyprctl reload" "$MOCK_LOG" && grep -q "NOTIFY: -a archenemy archenemy Rice .beta. applied" "$MOCK_LOG"'
+
+echo "== Super+T: waybar uruchomiony od nowa (config i skrypty modułów, np. tryb launchera)"
+# Waybar czyta config tylko na starcie (scripts/waybar/lib/waybar-reload.sh),
+# więc zmiana rice'a musi zatrzymać stary proces i wystartować nowy — wtedy
+# custom/launcher uruchamia launcher-logo.sh i czyta data/launcher-logo.dat.
+n0=$(wc -l < "$T/waybar.pids" 2>/dev/null || echo 0); : > "$MOCK_LOG"
+sw alfa
+n1=$n0; for _ in $(seq 1 40); do n1=$(wc -l < "$T/waybar.pids" 2>/dev/null || echo 0); (( n1 > n0 )) && break; sleep 0.05; done
+check "stary waybar zatrzymany (pkill -x waybar)"        'grep -qx "pkill -x waybar" "$MOCK_LOG"'
+check "nowy waybar wystartował"                           '(( n1 == n0 + 1 ))'
 
 echo "== Super+T: 'applied' tylko po reloadzie bez nowych błędów configu (A15)"
 HYPRLAND_INSTANCE_SIGNATURE=fake-instance sw alfa; : > "$MOCK_LOG"; touch "$MOCK_BROKEN"
@@ -148,7 +164,114 @@ check "błąd configu: reload przez hyprctl"                'grep -q "^hyprctl r
 check "błąd configu: bez 'applied'"                       '! grep -q "applied" "$MOCK_LOG"'
 check "błąd configu: treść błędu w powiadomieniu"         'grep -q "NOTIFY: .*config error.*bad rule in beta" "$MOCK_LOG"'
 : > "$MOCK_LOG"; HYPRLAND_INSTANCE_SIGNATURE=fake-instance sw alfa
-check "czysty config: reload i Rice applied"              'grep -q "^hyprctl reload" "$MOCK_LOG" && grep -q "NOTIFY: archenemy Rice .alfa. applied" "$MOCK_LOG"'
+check "czysty config: reload i Rice applied"              'grep -q "^hyprctl reload" "$MOCK_LOG" && grep -q "NOTIFY: -a archenemy archenemy Rice .alfa. applied" "$MOCK_LOG"'
+
+echo "== Super+T yin → yang: prawdziwe stuby i katalogi rices/yin, rices/yang"
+# Kopie prawdziwych rice'ów (white-blue = cel względnych linków
+# networkmanager-dmenu i ncmpcpp/bindings; assets/logo/rices = cel
+# waybar/launcher.svg) w osobnej atrapie $HOME — repo zostaje nietknięte.
+Y="$T/home-yang"; YA="$Y/archenemy"; YC="$Y/.config"
+mkdir -p "$YA/rices" "$YA/scripts/changing-theme-scripts" "$YA/scripts/wallpapers" "$YA/assets/logo" "$YC"
+for r in white-blue yin yang; do cp -a "$REPO/rices/$r" "$YA/rices/$r"; done
+cp -a "$REPO/assets/logo/rices" "$YA/assets/logo/rices"
+ln -s "$REPO/scripts/changing-theme-scripts/lib" "$YA/scripts/changing-theme-scripts/lib"
+ln -s "$REPO/scripts/hypr" "$YA/scripts/hypr"
+ln -s "$REPO/scripts/lib" "$YA/scripts/lib"
+cp "$REPO/scripts/changing-theme-scripts/yin.sh" "$REPO/scripts/changing-theme-scripts/yang.sh" "$YA/scripts/changing-theme-scripts/"
+cp "$A/scripts/wallpapers/flux-wall.sh" "$YA/scripts/wallpapers/flux-wall.sh"
+HOME="$Y" bash "$YA/scripts/changing-theme-scripts/yin.sh" >/dev/null 2>&1
+: > "$MOCK_LOG"
+HOME="$Y" bash "$YA/scripts/changing-theme-scripts/yang.sh" >/dev/null 2>&1; yang_rc=$?
+mapfile -t yang_dirs < <(cd "$YA/rices/yang" && for d in */; do echo "${d%/}"; done)
+yang_bad=""
+for d in "${yang_dirs[@]}"; do [[ "$(readlink "$YC/$d")" == "$YA/rices/yang/$d" ]] || yang_bad+=" $d"; done
+check "stub yang.sh: kod 0, .current_rice = yang"         '[[ $yang_rc -eq 0 && "$(<"$YA/.current_rice")" == yang ]]'
+check "każdy z ${#yang_dirs[@]} katalogów rices/yang podlinkowany${yang_bad:+ (brak:$yang_bad)}" '[[ ${#yang_dirs[@]} -ge 12 && -z "$yang_bad" ]]'
+check "żaden link do rices/yin nie został (sprzątanie pary)" '! find "$YC" -maxdepth 1 -type l -lname "*/rices/yin/*" | grep -q .'
+check "linki ~/.config = katalogi yang (nic ponad)"        '[[ $(find "$YC" -maxdepth 1 -type l | wc -l) -eq ${#yang_dirs[@]} ]]'
+check "networkmanager-dmenu przez link do white-blue"     '[[ -f "$YC/networkmanager-dmenu/config.ini" ]]'
+check "waybar/launcher.svg = logo yang (#0C0C0E) przez link" 'grep -q "fill=\"#0C0C0E\"" "$YC/waybar/launcher.svg"'
+check "rofi: @theme yang.rasi istnieje przez link"         'grep -qF "@theme \"~/.config/rofi/themes/yang.rasi\"" "$YC/rofi/config.rasi" && [[ -f "$YC/rofi/themes/yang.rasi" ]]'
+check "hyprlock: tło z hyprlock-background-yang.conf"      'grep -qx "source = ~/archenemy/config/hypr/hyprlock-background-yang.conf" "$YC/hypr/hyprlock.conf"'
+check "flux-wall autostart już dla yang"                   'grep -q "^FLUXWALL autostart rice=yang$" "$MOCK_LOG"'
+check "waybar wystartował od nowa"                         'grep -q "^pkill -x waybar" "$MOCK_LOG"'
+check "repo bez zmian: rices/yang bez nowych linków"       '[[ $(find "$REPO/rices/yang" -type l | wc -l) -eq 4 ]]'
+
+# ─── własny ~/.config/zsh (ZDOTDIR) i migracja (R3, 2026-11-24) ──────────────
+# Do 2026-11-24 rice'y miały folder zsh/, więc Super+T odkładał prawdziwy
+# ~/.config/zsh użytkownika (popularny ZDOTDIR: .zshrc, historia) do
+# zsh.bak-<czas> i linkował tam wygląd rice'a — powłoka „znikała”. Wygląd zsh
+# leży teraz w rices/<rice>/archenemy-zsh/ (→ ~/.config/archenemy-zsh), a
+# przełącznik jednorazowo sprząta po starej wersji. Atrapy $HOME z kopią
+# prawdziwych rices/ (yin, yang, white-blue) z sekcji wyżej.
+zhome() {
+    local h="$1"
+    mkdir -p "$h/archenemy/scripts/changing-theme-scripts" "$h/archenemy/scripts/wallpapers" "$h/.config"
+    cp -a "$YA/rices" "$h/archenemy/rices"; cp -a "$YA/assets" "$h/archenemy/assets"
+    ln -s "$REPO/scripts/changing-theme-scripts/lib" "$h/archenemy/scripts/changing-theme-scripts/lib"
+    ln -s "$REPO/scripts/hypr" "$h/archenemy/scripts/hypr"
+    ln -s "$REPO/scripts/lib" "$h/archenemy/scripts/lib"
+    cp "$YA/scripts/changing-theme-scripts/"{yin,yang}.sh "$h/archenemy/scripts/changing-theme-scripts/"
+    cp "$A/scripts/wallpapers/flux-wall.sh" "$h/archenemy/scripts/wallpapers/"
+}
+zsw() { HOME="$1" bash "$1/archenemy/scripts/changing-theme-scripts/$2.sh" >/dev/null 2>&1; }
+no_zsh_bak() { ! compgen -G "$1/.config/zsh.bak-*" >/dev/null; }
+
+echo "== Super+T yin → yang: własny ~/.config/zsh (ZDOTDIR) zostaje nietknięty"
+Z="$T/home-zdotdir"; zhome "$Z"
+mkdir -p "$Z/.config/zsh"
+printf 'echo moj-zshrc\n' > "$Z/.config/zsh/.zshrc"; printf ': 1:0;ls\n' > "$Z/.config/zsh/.zsh_history"
+zsw "$Z" yin; zsw "$Z" yang
+check "~/.config/zsh to dalej prawdziwy katalog"           '[[ -d "$Z/.config/zsh" && ! -L "$Z/.config/zsh" ]]'
+check ".zshrc i historia bez zmian"                        '[[ "$(<"$Z/.config/zsh/.zshrc")" == "echo moj-zshrc" && "$(<"$Z/.config/zsh/.zsh_history")" == ": 1:0;ls" ]]'
+check "brak zsh.bak-* (nic nie przeniesione)"              'no_zsh_bak "$Z"'
+check "wygląd zsh: ~/.config/archenemy-zsh → rices/yang/archenemy-zsh" '[[ "$(readlink "$Z/.config/archenemy-zsh")" == "$Z/archenemy/rices/yang/archenemy-zsh" && -s "$Z/.config/archenemy-zsh/colors.zsh" ]]'
+check "żaden rice nie ma już folderu zsh/"                 '! compgen -G "$REPO/rices/*/zsh" >/dev/null'
+
+echo "== migracja: stare dowiązanie ~/.config/zsh → rices/<rice>/zsh, bez kopii"
+M1="$T/home-mig1"; zhome "$M1"
+ln -s "$M1/archenemy/rices/yin/zsh" "$M1/.config/zsh"
+: > "$MOCK_LOG"; zsw "$M1" yang
+check "stare dowiązanie usunięte"                          '[[ ! -e "$M1/.config/zsh" && ! -L "$M1/.config/zsh" ]]'
+check "nowe miejsce podlinkowane, zsh.bak-* nie powstał"   '[[ "$(readlink "$M1/.config/archenemy-zsh")" == "$M1/archenemy/rices/yang/archenemy-zsh" ]] && no_zsh_bak "$M1"'
+check "bez komunikatu o przywróceniu"                      '! grep -q "Restored" "$MOCK_LOG"'
+
+echo "== migracja: stare dowiązanie + kopia z dawnego Super+T → kopia wraca na miejsce"
+M2="$T/home-mig2"; zhome "$M2"
+ln -s "$M2/archenemy/rices/yin/zsh" "$M2/.config/zsh"
+mkdir -p "$M2/.config/zsh.bak-20261124_181217" "$M2/.config/zsh.bak-20261123_090000"
+printf 'echo nowszy\n' > "$M2/.config/zsh.bak-20261124_181217/.zshrc"
+printf 'echo starszy\n' > "$M2/.config/zsh.bak-20261123_090000/.zshrc"
+mkdir -p "$M2/.config/zsh.bak-moja"; printf 'echo obca\n' > "$M2/.config/zsh.bak-moja/.zshrc"
+: > "$MOCK_LOG"; zsw "$M2" yang
+check "najnowsza kopia przywrócona do ~/.config/zsh (mv)"  '[[ -d "$M2/.config/zsh" && ! -L "$M2/.config/zsh" && "$(<"$M2/.config/zsh/.zshrc")" == "echo nowszy" && ! -e "$M2/.config/zsh.bak-20261124_181217" ]]'
+check "starsza kopia i obca nazwa nietknięte"              '[[ "$(<"$M2/.config/zsh.bak-20261123_090000/.zshrc")" == "echo starszy" && "$(<"$M2/.config/zsh.bak-moja/.zshrc")" == "echo obca" ]]'
+check "powiadomienie o przywróceniu"                       'grep -q "NOTIFY: .*Restored ~/.config/zsh from zsh.bak-20261124_181217" "$MOCK_LOG"'
+check "wygląd zsh w nowym miejscu"                         '[[ "$(readlink "$M2/.config/archenemy-zsh")" == "$M2/archenemy/rices/yang/archenemy-zsh" ]]'
+: > "$MOCK_LOG"; zsw "$M2" yin
+check "kolejny Super+T: przywrócony katalog nietknięty, starsza kopia dalej leży" '[[ "$(<"$M2/.config/zsh/.zshrc")" == "echo nowszy" && -d "$M2/.config/zsh.bak-20261123_090000" ]] && ! grep -q "Restored" "$MOCK_LOG"'
+
+echo "== migracja: bez starego dowiązania kopie zostają (decyzja użytkownika)"
+M3="$T/home-mig3"; zhome "$M3"
+mkdir -p "$M3/.config/zsh.bak-20261124_181217"; printf 'echo kopia\n' > "$M3/.config/zsh.bak-20261124_181217/.zshrc"
+zsw "$M3" yang
+check "brak ~/.config/zsh, kopia nietknięta"               '[[ ! -e "$M3/.config/zsh" && ! -L "$M3/.config/zsh" && -f "$M3/.config/zsh.bak-20261124_181217/.zshrc" ]]'
+
+echo "== migracja: kopia, która sama jest dowiązaniem do rices/, nie wraca"
+# Nasz link bez danych: sprząta go pętla „usuń każdy link do rices/”.
+M4="$T/home-mig4"; zhome "$M4"
+ln -s "$M4/archenemy/rices/yin/zsh" "$M4/.config/zsh"
+ln -s "$M4/archenemy/rices/white-blue/zsh" "$M4/.config/zsh.bak-20261124_181217"
+zsw "$M4" yang
+check "~/.config/zsh nie istnieje (nic nie przywrócone)"   '[[ ! -e "$M4/.config/zsh" && ! -L "$M4/.config/zsh" ]]'
+
+echo "== migracja w instalatorze (SWITCH_RICE_LINK_ONLY=1): komunikat na stdout"
+M5="$T/home-mig5"; zhome "$M5"
+ln -s "$M5/archenemy/rices/yin/zsh" "$M5/.config/zsh"
+mkdir -p "$M5/.config/zsh.bak-20261124_181217"; printf 'echo moj\n' > "$M5/.config/zsh.bak-20261124_181217/.zshrc"
+out="$(HOME="$M5" RICE_NAME=yang SWITCH_RICE_LINK_ONLY=1 bash "$M5/archenemy/scripts/changing-theme-scripts/lib/switch-rice.sh" 2>&1)"; rc=$?
+check "kod 0, katalog przywrócony"                         '(( rc == 0 )) && [[ "$(<"$M5/.config/zsh/.zshrc")" == "echo moj" ]]'
+check "stdout mówi, co przywrócono"                        '[[ "$out" == *"Restored ~/.config/zsh from zsh.bak-20261124_181217"* ]]'
 
 echo ""
 echo "Wynik: $PASS ✓ / $FAIL ✗"

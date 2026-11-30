@@ -15,7 +15,7 @@
 
 # Stub musi ustawić RICE_NAME przed source.
 if [[ -z "${RICE_NAME:-}" ]]; then
-    notify-send "archenemy" "switch-rice.sh: RICE_NAME not set (broken stub)."
+    notify-send -a archenemy "archenemy" "switch-rice.sh: RICE_NAME not set (broken stub)."
     exit 1
 fi
 
@@ -28,7 +28,7 @@ DATA_DIR="$ARCHENEMY_DIR/data"
 # ─── KONTROLA WSTĘPNA ─────────────────────────────────────────────────────────
 
 if [[ ! -d "$RICE_DIR" ]]; then
-    notify-send "archenemy" "Rice '$RICE_NAME' not found in $ARCHENEMY_DIR/rices."
+    notify-send -a archenemy "archenemy" "Rice '$RICE_NAME' not found in $ARCHENEMY_DIR/rices."
     exit 1
 fi
 
@@ -47,7 +47,7 @@ fi
 # shellcheck source=scripts/lib/runtime-dir.sh
 source "$ARCHENEMY_DIR/scripts/lib/runtime-dir.sh"
 if ! RUN_DIR="$(archenemy_runtime_dir)"; then
-    notify-send "archenemy" "No private runtime directory (XDG_RUNTIME_DIR) — rice switch cancelled."
+    notify-send -a archenemy "archenemy" "No private runtime directory (XDG_RUNTIME_DIR) — rice switch cancelled."
     exit 1
 fi
 LOCK_FILE="$RUN_DIR/archenemy-switch-rice.lock"
@@ -55,7 +55,7 @@ LOCK_WAIT="${SWITCH_RICE_LOCK_WAIT:-30}"
 [[ "$LOCK_WAIT" =~ ^[0-9]+$ ]] || LOCK_WAIT=30
 exec 9>"$LOCK_FILE"
 if ! flock -w "$LOCK_WAIT" 9; then
-    notify-send "archenemy" "Another rice switch is still running — try again."
+    notify-send -a archenemy "archenemy" "Another rice switch is still running — try again."
     exit 1
 fi
 
@@ -81,6 +81,25 @@ fi
 HYPR_ERRORS_BEFORE=""
 [[ "${SWITCH_RICE_LINK_ONLY:-0}" == 1 ]] || HYPR_ERRORS_BEFORE="$(hypr_config_errors)"
 
+# ─── HOME-MANAGER (D10) ───────────────────────────────────────────────────────
+# Przed JAKĄKOLWIEK zmianą (sprzątanie, .bak, ln, .current_rice): folder
+# rice'a, plik w nim albo samo ~/.config jako dowiązanie do /nix/store =
+# zarządza tym home-manager. Wtedy nic nie ruszamy — porada na stderr,
+# powiadomienie (poza trybem „tylko linki”) i kod 3. Bez biblioteki
+# (niepełne drzewo) dawne zachowanie.
+HM_LIB="$ARCHENEMY_DIR/scripts/lib/hm-conflict.sh"
+if [[ -f "$HM_LIB" ]]; then
+    # shellcheck source=../../lib/hm-conflict.sh
+    source "$HM_LIB"
+    mapfile -t HM_HITS < <(hm_rice_conflicts "$RICE_DIR" "$CONFIG_DIR")
+    if (( ${#HM_HITS[@]} > 0 )); then
+        hm_advice "${HM_HITS[@]}" >&2
+        [[ "${SWITCH_RICE_LINK_ONLY:-0}" == 1 ]] || notify-send -a archenemy -u critical "archenemy" \
+            "Rice '$RICE_NAME' not applied: home-manager manages ${HM_HITS[0]/#$HOME/\~} (nothing changed). Remove it from your home-manager configuration, then try again."
+        exit 3
+    fi
+fi
+
 # ─── SYMLINKI ─────────────────────────────────────────────────────────────────
 
 # Sprzątanie: usuń z ~/.config KAŻDY symlink wskazujący na jakikolwiek rice.
@@ -90,11 +109,41 @@ HYPR_ERRORS_BEFORE=""
 # a $HOME bywa logiczny (np. /home jako symlink) — porównanie fizycznej
 # z logiczną nigdy nie pasowało i sprzątanie cicho się pomijało.
 RICES_REAL=$(readlink -f "$ARCHENEMY_DIR/rices")
+OLD_ZSH_LINK=0
 for link in "$CONFIG_DIR"/*; do
     [[ -L "$link" ]] || continue
     target=$(readlink -f "$link")
-    [[ -n "$RICES_REAL" && "$target" == "$RICES_REAL/"* ]] && rm "$link"
+    if [[ -n "$RICES_REAL" && "$target" == "$RICES_REAL/"* ]]; then
+        rm "$link"
+        [[ "$link" == "$CONFIG_DIR/zsh" ]] && OLD_ZSH_LINK=1
+    fi
 done
+
+# ─── MIGRACJA: ~/.config/zsh ZDOTDIR-a (R3, 2026-11-24) ──────────────────────
+# Do 2026-11-24 wygląd zsh był folderem rices/<rice>/zsh, więc Super+T
+# odkładał prawdziwy ~/.config/zsh użytkownika (popularny ZDOTDIR: .zshrc,
+# historia) do zsh.bak-<czas> i linkował tam rice — powłoka „znikała”. Dziś
+# folder nazywa się archenemy-zsh (→ ~/.config/archenemy-zsh, nazwa, której
+# nikt inny nie używa), a ~/.config/zsh nie jest przez nas ruszany.
+# Sprzątanie po starej wersji, jednorazowe i tylko przez mv: stare dowiązanie
+# ~/.config/zsh → rices/ usunęła pętla wyżej (było nasze). Jeśli właśnie je
+# usunęliśmy, miejsce jest wolne i leży kopia o NASZYM wzorcu nazwy
+# zsh.bak-RRRRMMDD_GGMMSS, wraca najnowsza (nazwa sortuje się po czasie).
+# Kopia będąca dowiązaniem do rices/ to nasz link bez danych — zniknęła już
+# w pętli wyżej. Starsze kopie i inne nazwy zostają.
+# Bez starego dowiązania nic nie przywracamy: użytkownik naprawił już sam.
+if (( OLD_ZSH_LINK )) && [[ ! -e "$CONFIG_DIR/zsh" && ! -L "$CONFIG_DIR/zsh" ]]; then
+    zsh_bak=""
+    for b in "$CONFIG_DIR"/zsh.bak-*; do
+        [[ "${b##*/}" =~ ^zsh\.bak-[0-9]{8}_[0-9]{6}$ ]] || continue
+        [[ -e "$b" || -L "$b" ]] && zsh_bak="$b"
+    done
+    if [[ -n "$zsh_bak" ]] && mv "$zsh_bak" "$CONFIG_DIR/zsh"; then
+        zsh_msg="Restored ~/.config/zsh from ${zsh_bak##*/} (an earlier rice switch had moved it there). Rice zsh colours now live in ~/.config/archenemy-zsh."
+        echo "$zsh_msg"
+        [[ "${SWITCH_RICE_LINK_ONLY:-0}" == 1 ]] || notify-send -a archenemy "archenemy" "$zsh_msg"
+    fi
+fi
 
 for src in "$RICE_DIR"/*/; do
     [[ -d "$src" ]] || continue
@@ -187,7 +236,7 @@ fi
 # sesji: zmiana wejdzie przy starcie). Inaczej krytyczne powiadomienie z
 # pierwszym błędem — linki zostają, poprawkę wskazuje treść błędu.
 case $HYPR_RELOAD_RC in
-    0|3) notify-send "archenemy" "Rice '$RICE_NAME' applied." ;;
-    2)   notify-send -u critical "archenemy" "Rice '$RICE_NAME' switched, but Hyprland reports a config error: $(head -n1 <<<"$HYPR_RELOAD_ERRORS")" ;;
-    *)   notify-send -u critical "archenemy" "Rice '$RICE_NAME' switched, but Hyprland did not respond to reload — reload it manually." ;;
+    0|3) notify-send -a archenemy "archenemy" "Rice '$RICE_NAME' applied." ;;
+    2)   notify-send -a archenemy -u critical "archenemy" "Rice '$RICE_NAME' switched, but Hyprland reports a config error: $(head -n1 <<<"$HYPR_RELOAD_ERRORS")" ;;
+    *)   notify-send -a archenemy -u critical "archenemy" "Rice '$RICE_NAME' switched, but Hyprland did not respond to reload — reload it manually." ;;
 esac

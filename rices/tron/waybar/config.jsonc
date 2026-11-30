@@ -9,10 +9,20 @@
     "reload_style_on_change": true,
     "modules-left":   ["custom/launcher", "hyprland/workspaces", "hyprland/window"],
     "modules-center": ["clock", "custom/timer"],
-    "modules-right":  ["custom/profileswitcher", "custom/micmute", "custom/volumebar", "network", "custom/bluetooth", "battery", "tray"],
-    // Sygnatura rice'a: neonowy „portal do Gridu" — glyph Archa otwiera rofi.
+    "modules-right":  ["custom/profileswitcher", "custom/micmute", "custom/volumebar", "network", "custom/bluetooth", "battery", "custom/dnd", "tray"],
+    // Sygnatura rice'a: neonowy „portal do Gridu" — logo otwiera rofi (PPM: menu zasilania).
+    // Tekst i klasę daje scripts/waybar/launcher-logo.sh: domyślnie glif
+    // dystrybucji z os-release (klasa distro), opcjonalnie logo projektu Æ
+    // (klasa archenemy, obraz z style.css) — wybór w Super+A → [l], stan
+    // w data/launcher-logo.dat (poza rice'em, więc przeżywa zmianę rice'a).
+    // Bez "interval": z samym "signal" Waybar (custom.cpp) woła skrypt raz na
+    // starcie i ponownie dopiero po pkill -RTMIN+12 waybar (TUI po zapisie);
+    // interval forkowałby skrypt co N sekund bez potrzeby.
     "custom/launcher": {
-        "format": "󰣇",
+        "exec": "~/archenemy/scripts/waybar/launcher-logo.sh",
+        "return-type": "json",
+        "format": "{}",
+        "signal": 12,
         "on-click": "~/archenemy/scripts/rofi/rofi_drun.sh",
         "on-click-right": "~/archenemy/scripts/rofi/rofi_power_menu.sh",
         "tooltip": false
@@ -96,8 +106,11 @@
         "signal": 8,
         "tooltip": false
     },
+    // Mikrofon (scripts/waybar/micmute.sh): glif + klasa muted/unmuted,
+    // wyciszony przygaszony w style.css jak wyłączony Bluetooth.
     "custom/micmute": {
-        "exec": "wpctl get-volume @DEFAULT_AUDIO_SOURCE@ | grep -q MUTED && echo '󰍭' || echo '󰍬'",
+        "exec": "~/archenemy/scripts/waybar/micmute.sh",
+        "return-type": "json",
         "interval": 1,
         "format": "{}",
         "on-click": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle; pkill -RTMIN+9 waybar",
@@ -124,6 +137,20 @@
         "exec-on-event": false,
         "on-click": "~/archenemy/scripts/waybar/bluetooth.sh open",
         "on-click-right": "~/archenemy/scripts/waybar/bluetooth.sh toggle"
+    },
+    // Dzwonek „nie przeszkadzać” (scripts/waybar/dnd.sh): stan z makoctl mode,
+    // LPM przełącza tryb do-not-disturb maka — powiadomienia znikają, krytyczne
+    // (urgency=critical: koniec timera, błędy archenemy) przechodzą (mako/config).
+    // Po kliknięciu skrypt sam wysyła sygnał 13; interval 10 to tylko backstop:
+    // waybar startuje w hyprland.lua przed makiem, a restart maka zeruje tryby.
+    // Mako nie działa → ikona „niedostępne”, kod 0 (moduł nie znika).
+    "custom/dnd": {
+        "exec": "~/archenemy/scripts/waybar/dnd.sh",
+        "return-type": "json",
+        "format": "{}",
+        "interval": 10,
+        "signal": 13,
+        "on-click": "~/archenemy/scripts/waybar/dnd.sh toggle"
     },
     "network": {
         "format-wifi":         "󰖩 {essid}",

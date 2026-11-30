@@ -22,6 +22,15 @@
 #     pkg_arch_derivative    0 = pochodna Archa (ID≠arch, ID_LIKE zawiera „arch”: EndeavourOS,
 #                            Manjaro…), 1 = nie; bez komunikatów i bez ustawiania PKG_PLATFORM —
 #                            install.sh prowadzi pochodne starą ścieżką Archa (decyzja 2026-11-17)
+#     pkg_route              ścieżka instalatora: PKG_ROUTE=arch (Arch i pochodne) | fedora | nixos;
+#                            1 = odmowa jak pkg_detect (PKG_ROUTE pusty). Tej samej funkcji używa
+#                            install.sh i każdy pomocnik systemowy install/*.sh — nigdy
+#                            odziedziczonej zmiennej PLATFORM
+#     pkg_gate <co>          brama pomocników systemowych (D6): 0 = Arch/pochodna, pomocnik działa
+#                            jak dotąd; 2 = inna platforma — wypisuje „nic nie zmieniono” i zachętę
+#                            do kroku ręcznego (PKG_ROUTE=fedora|nixos; instrukcję dopisuje
+#                            pomocnik) albo brak wsparcia (PKG_ROUTE pusty). Nic nie pyta, nie
+#                            woła sudo ani żadnego polecenia poza odczytem os-release
 #     pkg_installed <id>     0 jest, 1 brak, 2 błąd zapytania / nieznany id,
 #                            3 nie da się sprawdzić na tej platformie (brak sondy);
 #                            zapytania rpm/pacman z LC_ALL=C — wynik nie zależy od języka
@@ -37,12 +46,21 @@
 #                            i URL, pyta [y/N] osobno dla każdego źródła; bez „y” nic nie
 #                            włącza. Kody jak pkg_install; inne platformy → 2
 #     pkg_hint <id>          jedna linia: jak zainstalować/skonfigurować na tej platformie
+#     pkg_installable <id>   czy pkg_install zainstaluje id z domyślnego źródła (D8, runtime
+#                            pyta dopiero wtedy): 0 tak (Arch zawsze; Fedora fedora=ok ze źródłem
+#                            fedora), 1 nie (NixOS, manual/unavailable/system-managed, COPR/Brave),
+#                            2 nieznany id / zła mapa, 4 platforma nieobsługiwana; nic nie woła
 #     pkg_version <id>       wypisuje wersję pierwszego pakietu; 0 ok, 1 brak, 2 nie da się
 #                            odczytać (błąd), 3 poniżej min_version z mapy. NixOS: tylko
 #                            nixos=ok z sondą cmd: — wersja ze ścieżki sklepu Nix, do której
 #                            prowadzi pierwsza komenda (<hash>-<atrybut>-<wersja>); inaczej 2
 #     pkg_min_version <id>   wypisuje min_version z mapy; 0 jest, 1 brak minimum („-”), 2 zły id
 #     pkg_version_ge <v> <min> 0 = v ≥ min (sort -V, jak pkg_version)
+#     pkg_check_ids <id…>    (D9, archenemy doctor) stan wielu id naraz, tylko odczyt: linie
+#                            „id<TAB>checked|missing|unavailable|skipped<TAB>szczegół”; Fedora
+#                            jednym zapytaniem rpm (architektura systemu albo noarch), NixOS
+#                            sondami z mapy; system-managed = skipped z poradą; błąd zapytania
+#                            = unavailable, nigdy zero braków. 0 ok, 2 zła mapa, 4 inna platforma
 #
 #   NixOS: nigdy nix-env, nix profile ani nixos-rebuild — tylko sondy i podpowiedzi.
 #   Fedora: bez --skip-unavailable/--skip-broken/--allowerasing i bez -y (dnf pyta sam).
@@ -57,6 +75,7 @@ _pkg_self="${BASH_SOURCE[0]}"
 PKG_LIB_DIR="$(cd "${_pkg_self%/*}" && pwd)"
 unset _pkg_self
 PKG_PLATFORM=""
+PKG_ROUTE=""
 PKG_OS_ID=""
 PKG_OS_VERSION=""
 PKG_SKIPPED=()
@@ -145,6 +164,30 @@ pkg_detect() {
             return 1 ;;
     esac
     return 0
+}
+
+pkg_route() {
+    PKG_ROUTE=""
+    if pkg_arch_derivative; then
+        PKG_ROUTE=arch
+        return 0
+    fi
+    pkg_detect || return 1
+    PKG_ROUTE="$PKG_PLATFORM"
+}
+
+pkg_gate() {
+    local name
+    if pkg_route; then
+        [[ "$PKG_ROUTE" == arch ]] && return 0
+        name=Fedora; [[ "$PKG_ROUTE" == nixos ]] && name=NixOS
+        echo "⚠ $1: archenemy does this automatically only on Arch Linux — nothing was changed on $name."
+        echo "  Do it yourself on $name:"
+    else
+        echo "⚠ $1: this distribution is not supported by archenemy — nothing was changed."
+        echo "  Use your distribution's own tools for it."
+    fi
+    return 2
 }
 
 # ── mapa ─────────────────────────────────────────────────────────────────────
@@ -334,6 +377,165 @@ pkg_installed() {
     return 2
 }
 
+# ── stan wielu pakietów naraz (D9, archenemy doctor) ─────────────────────────
+
+# _pkg_check_probe <id> — stan z sondy mapy (wiersze bez RPM, NixOS): ustawia
+# _PKG_CS/_PKG_CD. Błąd fc-list albo pusta lista fontów = unavailable, nie brak.
+_pkg_check_probe() {
+    local ck="${_PKG_CHECK[$1]}" c
+    local -a cmds
+    case "$ck" in
+        cmd:*)
+            IFS=, read -ra cmds <<< "${ck#cmd:}"
+            for c in "${cmds[@]}"; do
+                if ! command -v "$c" >/dev/null 2>&1; then
+                    _PKG_CS=missing; _PKG_CD="command not found: $c"; return
+                fi
+            done
+            _PKG_CS=checked; _PKG_CD="command found" ;;
+        font:*)
+            if [[ -z "${_PKG_FONTS_DONE:-}" ]]; then
+                _PKG_FONTS_DONE=1; _PKG_FONTS_RC=0
+                if ! command -v fc-list >/dev/null 2>&1; then _PKG_FONTS_RC=3
+                # Bez zapisu cache (doctor): fontconfig przy nieaktualnym cache
+                # zapisuje go w pierwszym zapisywalnym cachedir (XDG_CACHE_HOME,
+                # ~/.fontconfig) — oba wskazują /proc, gdzie nie da się nic
+                # utworzyć; katalogi fontów i konfiguracji użytkownika zostają.
+                else
+                    local cfg="${XDG_CONFIG_HOME:-$HOME/.config}" data="${XDG_DATA_HOME:-$HOME/.local/share}"
+                    _PKG_FONTS="$(HOME=/proc/archenemy-no-font-cache XDG_CACHE_HOME=/proc/archenemy-no-font-cache \
+                        XDG_CONFIG_HOME="$cfg" XDG_DATA_HOME="$data" LC_ALL=C fc-list : family 2>/dev/null)" || _PKG_FONTS_RC=2
+                    [[ -n "$_PKG_FONTS" ]] || _PKG_FONTS_RC=2
+                fi
+            fi
+            case "$_PKG_FONTS_RC" in
+                3) _PKG_CS=unavailable; _PKG_CD="fc-list not available" ;;
+                2) _PKG_CS=unavailable; _PKG_CD="font query failed or returned no fonts" ;;
+                *) if [[ $'\n'"$_PKG_FONTS"$'\n' == *"${ck#font:}"* ]]; then
+                       _PKG_CS=checked; _PKG_CD="font found"
+                   else _PKG_CS=missing; _PKG_CD="font not found: ${ck#font:}"; fi ;;
+            esac ;;
+        *) _PKG_CS=skipped; _PKG_CD="no probe in package map" ;;
+    esac
+}
+
+# Architektury RPM, których nazwę wolno pokazać w raporcie (pkg_check_ids:
+# „RPM only for another architecture: <nazwa> (<arch>)”). Lista zamknięta —
+# kanoniczne nazwy z rpmrc i Fedory; inne pole ARCH = „other architecture”
+# (przegląd D8–D10 L2: allowlista wartości, nie tylko znaków).
+_PKG_RPM_ARCHES="noarch x86_64 i386 i486 i586 i686 athlon aarch64 armv7hl armv7hnl armv7l armv6hl ppc ppc64 ppc64le s390 s390x riscv64 loongarch64"
+
+# pkg_check_ids <id…> — tylko odczyt; jedna linia „id<TAB>stan<TAB>szczegół”
+# na każdy id w kolejności (bez powtórzeń), stan: checked | missing |
+# unavailable | skipped. Fedora: JEDNO `rpm -q --qf '%{NAME} %{ARCH}\n'` dla
+# wszystkich nazw z mapy (wiele RPM na wiersz; nazwa liczy się tylko
+# w architekturze systemu albo noarch — sam i686 = brak), odpowiedź jak
+# w _pkg_rpm_check: obca linia, nazwa bez odpowiedzi albo kod niezgodny
+# z odpowiedziami = unavailable dla wszystkich RPM, nigdy zero braków;
+# wiersze bez RPM — sonda z mapy. NixOS: sondy cmd:/font: z mapy, bez nix CLI.
+# system-managed = skipped z poradą (nie brak), unavailable = skipped.
+# 0 ok, 2 zła mapa (nic nie wypisuje), 4 platforma inna niż fedora/nixos
+# (Arch i pochodne sprawdza archenemy doctor przez pacman -Qq).
+pkg_check_ids() {
+    local id n line rc native out bad=0
+    _pkg_load_map || return 2
+    if [[ -z "$PKG_PLATFORM" ]]; then pkg_detect 2>/dev/null || return 4; fi
+    [[ "$PKG_PLATFORM" == fedora || "$PKG_PLATFORM" == nixos ]] || return 4
+    local -a ids=() names=() all=()
+    local -A seen=() st=() de=() rpm_of=() want=() ok=() other=() miss=()
+    _PKG_FONTS_DONE=""
+    for id in "$@"; do
+        [[ -n "${seen[$id]:-}" ]] && continue
+        seen[$id]=1; ids+=("$id")
+        if [[ -z "${_PKG_ARCH[$id]+x}" ]]; then
+            st[$id]=unavailable; de[$id]="not in package map"; continue
+        fi
+        if [[ "$PKG_PLATFORM" == fedora ]]; then
+            case "${_PKG_SF[$id]}" in
+                system-managed)
+                    st[$id]=skipped; de[$id]="managed by Fedora"
+                    [[ "${_PKG_FNAMES[$id]}" != - ]] && de[$id]+=" (${_PKG_FNAMES[$id]})" ;;
+                unavailable) st[$id]=skipped; de[$id]="not available on Fedora" ;;
+                *)
+                    if [[ "${_PKG_FNAMES[$id]}" != - ]]; then
+                        rpm_of[$id]="${_PKG_FNAMES[$id]}"
+                        read -ra names <<< "${_PKG_FNAMES[$id]}"
+                        for n in "${names[@]}"; do
+                            [[ -n "${want[$n]:-}" ]] || { want[$n]=1; all+=("$n"); }
+                        done
+                    else
+                        _pkg_check_probe "$id"; st[$id]="$_PKG_CS"; de[$id]="$_PKG_CD"
+                        [[ "${_PKG_SF[$id]}" == manual ]] && de[$id]+=" (manual install)"
+                    fi ;;
+            esac
+        else
+            case "${_PKG_SN[$id]}" in
+                system-managed)
+                    st[$id]=skipped
+                    if [[ "${_PKG_NIX[$id]}" == - ]]; then de[$id]="part of the base NixOS system"
+                    else de[$id]="system-managed: NixOS option ${_PKG_NIX[$id]}"; fi ;;
+                unavailable) st[$id]=skipped; de[$id]="not available on NixOS" ;;
+                *) _pkg_check_probe "$id"; st[$id]="$_PKG_CS"; de[$id]="$_PKG_CD" ;;
+            esac
+        fi
+    done
+    if ((${#all[@]})); then
+        if ! command -v rpm >/dev/null 2>&1; then
+            bad="rpm not available"
+        else
+            native="$(uname -m 2>/dev/null)"
+            out="$(LC_ALL=C LANGUAGE='' rpm -q --qf '%{NAME} %{ARCH}\n' "${all[@]}" 2>/dev/null)"; rc=$?
+            while IFS= read -r line; do
+                [[ -z "$line" ]] && continue
+                if [[ "$line" =~ ^package\ (.+)\ is\ not\ installed$ && -n "${want[${BASH_REMATCH[1]}]:-}" ]]; then
+                    miss[${BASH_REMATCH[1]}]=1
+                elif [[ "$line" =~ ^([^\ ]+)\ ([^\ ]+)$ && -n "${want[${BASH_REMATCH[1]}]:-}" ]]; then
+                    if [[ -n "$native" && ( "${BASH_REMATCH[2]}" == "$native" || "${BASH_REMATCH[2]}" == noarch ) ]]; then
+                        ok[${BASH_REMATCH[1]}]=1
+                    elif [[ " $_PKG_RPM_ARCHES " == *" ${BASH_REMATCH[2]} "* ]]; then
+                        other[${BASH_REMATCH[1]}]+="${other[${BASH_REMATCH[1]}]:+,}${BASH_REMATCH[2]}"
+                    else
+                        # Spoza listy znanych architektur: stała etykieta, nigdy
+                        # surowe pole rpm (trafia do publicznego raportu doctora).
+                        other[${BASH_REMATCH[1]}]+="${other[${BASH_REMATCH[1]}]:+,}other architecture"
+                    fi
+                else
+                    bad="rpm query failed"
+                fi
+            done <<< "$out"
+            for n in "${all[@]}"; do
+                if [[ -n "${miss[$n]:-}" && ( -n "${ok[$n]:-}" || -n "${other[$n]:-}" ) ]] \
+                        || [[ -z "${miss[$n]:-}${ok[$n]:-}${other[$n]:-}" ]]; then
+                    bad="rpm query failed"
+                fi
+            done
+            # rpm: kod = liczba nieznalezionych nazw (0 = wszystkie są).
+            if ((rc == 0)) && ((${#miss[@]})); then bad="rpm query failed"; fi
+            if ((rc != 0)) && ! ((${#miss[@]})); then bad="rpm query failed"; fi
+        fi
+        for id in "${!rpm_of[@]}"; do
+            if [[ "$bad" != 0 ]]; then st[$id]=unavailable; de[$id]="$bad"; continue; fi
+            local lost="" foreign=""
+            read -ra names <<< "${rpm_of[$id]}"
+            for n in "${names[@]}"; do
+                if [[ -n "${miss[$n]:-}" ]]; then lost+="${lost:+ }$n"
+                elif [[ -z "${ok[$n]:-}" ]]; then foreign+="${foreign:+ }$n (${other[$n]})"; fi
+            done
+            if [[ -z "$lost$foreign" ]]; then st[$id]=checked; de[$id]="RPM: ${rpm_of[$id]}"
+            else
+                st[$id]=missing; de[$id]=""
+                [[ -n "$lost" ]] && de[$id]="RPM not installed: $lost"
+                [[ -n "$foreign" ]] && de[$id]+="${de[$id]:+; }RPM only for another architecture: $foreign"
+            fi
+            [[ "${_PKG_SF[$id]}" == manual ]] && de[$id]+=" (manual install)"
+        done
+    fi
+    for id in "${ids[@]}"; do
+        printf '%s\t%s\t%s\n' "$id" "${st[$id]}" "${de[$id]}"
+    done
+    return 0
+}
+
 pkg_hint() {
     local id="$1" names src url
     _pkg_ready "$id" || return 2
@@ -376,6 +578,16 @@ pkg_hint() {
                 *) echo "Not available on NixOS: $url" ;;
             esac ;;
     esac
+}
+
+pkg_installable() {
+    local id="$1"
+    _pkg_ready "$id" || return $?
+    case "$PKG_PLATFORM" in
+        arch) return 0 ;;
+        fedora) [[ "${_PKG_SF[$id]}" == ok && "${_PKG_FSRC[$id]}" == fedora ]] && return 0 ;;
+    esac
+    return 1
 }
 
 # _pkg_nix_version <id> — NixOS: wersja ze ścieżki sklepu, do której prowadzi

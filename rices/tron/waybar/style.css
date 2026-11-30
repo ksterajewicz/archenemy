@@ -78,20 +78,50 @@ window#waybar {
     border:     none;
     box-shadow: none;
 }
-/* „Portal do Gridu" — neonowy glyph-launcher na początku lewej wyspy,
-   oddzielony cyjanową hairline od workspace'ów. */
+/* „Portal do Gridu" — neonowy launcher na początku lewej wyspy, oddzielony
+   cyjanową hairline od workspace'ów. Dwa tryby ze scripts/waybar/launcher-logo.sh
+   (klasa w JSON-ie, wybór Super+A → [l]): .distro — neonowy glif Nerd Font
+   dystrybucji z poświatą, reguły sprzed 2026-11-19; .archenemy — logo projektu
+   (Æ) jako obraz. Wspólne: margines i hairline (oprawa wyspy w obu trybach).
+   Obraz trybu archenemy: launcher.svg obok tego pliku (śledzony symlink do
+   assets/logo/rices/tron.svg). GTK liczy względny url() od katalogu, z którego
+   Waybar wczytał style.css (~/.config/waybar = link do aktywnego rice'a), więc
+   obraz idzie za zmianą rice'a bez ścieżki bezwzględnej. Waybar podaje plik
+   ścieżką tylko bez kolorów #RRGGBBAA — z nimi wczytuje przepisany CSS jako
+   tekst i względny url() przestaje działać: alfę zapisuj jako rgba()
+   (tests/waybar-launcher.sh). Tekst trybu archenemy to jedna spacja: pusty
+   tekst ukrywa moduł custom. */
 #custom-launcher {
-    color:        #00e5ff;
-    font-size:    15px;
-    padding:      0 12px 0 10px;
     margin:       2px 2px 2px 0;
     border-right: 1px solid rgba(0, 229, 255, 0.20);
+    /* Rozmiar i padding wspólne dla obu trybów: glif dystrybucji i spacja
+       trybu archenemy mają w Iosevka Nerd Font tę samą szerokość (7,5 px przy
+       15 px), więc przełączenie w Super+A → [l] nie zmienia szerokości wyspy. */
+    font-size:    15px;
+    padding:      0 12px 0 10px;
+}
+/* background-color, nie skrót background: skrót zeruje background-image. */
+#custom-launcher:hover {
+    background-color: rgba(0, 229, 255, 0.10);
+}
+#custom-launcher.distro {
+    color:        #00e5ff;
     text-shadow:  0 0 6px rgba(0, 229, 255, 0.55);
 }
-#custom-launcher:hover {
-    color:       #7df9ff;
-    background:  rgba(0, 229, 255, 0.10);
-    text-shadow: 0 0 10px rgba(0, 229, 255, 0.80);
+#custom-launcher.distro:hover {
+    color:        #7df9ff;
+    text-shadow:  0 0 10px rgba(0, 229, 255, 0.80);
+}
+/* Neonowa poświata (text-shadow) nie działa na obrazie — zostaje cyjan znaku. */
+/* Æ w rozmiarze glifu: pole obrazu = font-size (15 px). Tusz Æ zajmuje
+   208/256 pola (12,2 px wysokości), glif Archa przy 15 px ma 12,5 px
+   (Iosevka Nerd Font, bbox nf-md-arch). Pole mieści się w paddingu kafelka,
+   więc bez min-width/min-height. */
+#custom-launcher.archenemy {
+    background-image:    url("launcher.svg");
+    background-repeat:   no-repeat;
+    background-position: center;
+    background-size:     15px 15px;
 }
 #workspaces {
     padding: 0 4px;
@@ -145,6 +175,7 @@ window#waybar.solo  #window {
 }
 #custom-volumebar,
 #custom-bluetooth,
+#custom-dnd,
 #network,
 #battery,
 #tray,
@@ -168,14 +199,20 @@ window#waybar.solo  #window {
 }
 #custom-volumebar:hover,
 #custom-bluetooth:hover,
+#custom-dnd:hover,
 #network:hover,
 #battery:hover,
 #custom-profileswitcher:hover,
 #custom-micmute:hover {
     color: #7df9ff;
 }
+/* Stany wyłączone/wyciszone — wyciszony mikrofon (micmute.sh, klasa
+   muted) i głośność, wyłączony Bluetooth, włączone „nie przeszkadzać” —
+   mają JEDEN kolor przygaszenia rice'a (#4f7482, jak #custom-bluetooth.disabled);
+   pilnuje tests/waybar-dimmed.sh. */
+#custom-micmute.muted,
 #custom-volumebar.muted {
-    color: #2e4a55;
+    color: #4f7482;
 }
 #custom-volumebar.boost {
     color: #ff7b1c;
@@ -227,3 +264,10 @@ tooltip label {
     border: none;
     box-shadow: none;
 }
+
+/* Dzwonek DND (scripts/waybar/dnd.sh): włączone „nie przeszkadzać” (glif
+   przekreślonego dzwonka) i mako niedziałające = przygaszony jak wyłączony
+   Bluetooth — tryb wyciszenia wygląda jak inne wyłączone stany, nie jak
+   akcent (właściciel 2026-11-24). */
+#custom-dnd.dnd { color: #4f7482; }
+#custom-dnd.unavailable { color: #4f7482; }
