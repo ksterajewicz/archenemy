@@ -199,6 +199,8 @@ hl.bind(mainMod .. " + B", hl.dsp.exec_cmd(browser))
 hl.bind(mainMod .. " + S", hl.dsp.exec_cmd(gamelauncher))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd(networkmanager_gui))
 hl.bind(mainMod .. " + T", hl.dsp.exec_cmd(theme_menu))
+-- Timer na pasku: koniec bieżącej tury i start drugiej (czas główny ↔ przerwa).
+hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd("~/archenemy/scripts/waybar/timer-ctl.sh switch"))
 hl.bind(mainMod .. " + C", hl.dsp.exec_cmd("~/archenemy/scripts/rofi/rofi_clipboard.sh"))
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(wallpaper_menu))
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(lock))

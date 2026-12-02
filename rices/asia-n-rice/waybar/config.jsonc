@@ -64,6 +64,10 @@
     // (domyślnie czerwony, dowolny hex z TUI) — dlatego #custom-timer w
     // style.css NIE ma reguły `color`, tylko pigułkę w palecie rice'a.
     // LPM start/pauza, PPM reset, scroll ±1 min (tylko gdy stoi albo pauza).
+    // Super+Shift+T (bind w hyprland.lua → timer-ctl.sh switch) kończy turę
+    // i startuje drugą: czas główny ↔ przerwa. Po zerze licznik idzie na minus,
+    // a nadwyżka wydłuża następną turę w skali obu czasów. JSON "class" to
+    // [stan, tura]; tura przerwy = klasa .break w style.css i ikona filiżanki.
     "custom/timer": {
         "exec": "~/archenemy/scripts/waybar/timer.sh",
         "return-type": "json",

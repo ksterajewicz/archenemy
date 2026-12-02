@@ -60,6 +60,12 @@ window#waybar {
     border-radius: 0;
     letter-spacing: 0.04em;
 }
+/* Tura przerwy (drugi czas, Super+Shift+T): timer.sh dodaje klasę .break
+   i ikonę filiżanki. Tu tylko krawędź w kolorze wody — mocniejsza niż zwykła;
+   rozmiar bez zmian, więc zegar obok nie drga przy zmianie tury. */
+#custom-timer.break {
+    border-color: rgba(92, 135, 163, 0.80);
+}
 /* Wyłączony w TUI: skrypt zwraca pusty tekst i waybar chowa moduł. Ta klasa
    zeruje płytę na wypadek, gdyby pusty moduł mimo wszystko został narysowany. */
 #custom-timer.off {

@@ -26,7 +26,13 @@
 #   katalogi najwyższego poziomu są dokładnie te z listy — nowy program
 #   w referencji bez wpisu tutaj = ✗). Nowy program w rice'ach = wpis tutaj.
 #   white-blue_beta to artefakt legacy (tylko bug-fixy, bez nowych funkcji,
-#   bez system-theme.conf) — poza testem.
+#   bez system-theme.conf) — poza testem plików.
+#   Funkcje wspólne rodziny rice'ów (od 2026-12-02), w KAŻDYM rice'ie z glob-a:
+#     - kliknięcia waybara według jednego standardu (PPM przełącza albo
+#       wycisza, LPM otwiera panel modułu) — także w becie, dla modułów,
+#       które ma;
+#     - timer: bind Super+Shift+T → timer-ctl.sh switch i reguła
+#       #custom-timer.break w style.css (beta: bez modułu i bez skrótu).
 #   Tylko odczyt repo, bez roota i bez zapisu.
 #   Uruchom: bash tests/rice-completeness.sh   (kod 0 = wszystko przeszło)
 # =============================================
@@ -240,6 +246,49 @@ while IFS= read -r line; do
         *)     fail "${line#FAIL }" ;;
     esac
 done <<< "$clicks_out"
+
+# Timer z dwiema turami (decyzja właściciela 2026-12-02): Super+Shift+T woła
+# timer-ctl.sh switch — ten sam bind w każdym rice'ie z modułem custom/timer —
+# a turę przerwy widać po klasie .break w style.css tego rice'a (timer.sh
+# dodaje ją do JSON-a). Beta nie ma modułu timera, więc i skrótu (zamrożona).
+echo "── timer: Super+Shift+T i klasa tury przerwy (.break)"
+TIMER_BIND='hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd("~/archenemy/scripts/waybar/timer-ctl.sh switch"))'
+# Reguła #custom-timer.break z co najmniej jedną właściwością.
+break_rule() {
+    python3 - "$1" <<'PY'
+import re, sys
+try:
+    css = open(sys.argv[1], encoding="utf-8").read()
+except OSError:
+    sys.exit(1)
+css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+rule = re.search(r"#custom-timer\.break\s*\{([^}]*)\}", css)
+sys.exit(0 if rule and re.search(r"[a-z-]+\s*:\s*[^;]+;", rule.group(1)) else 1)
+PY
+}
+for dir in "$RICES"/*/; do
+    rice="$(basename "$dir")"
+    lua="${dir}hypr/hyprland.lua"
+    if is_in "$rice" "${EXCEPTIONS[@]}"; then
+        if grep -q 'timer-ctl.sh' "$lua" 2>/dev/null; then fail "$rice: zamrożona beta dostała skrót timera"
+        else ok "$rice: bez skrótu timera (beta zamrożona, bez modułu)"; fi
+        continue
+    fi
+    binds="$(grep -cxF -- "$TIMER_BIND" "$lua" 2>/dev/null)"
+    combos="$(grep -c '^hl\.bind(mainMod \.\. " + SHIFT + T"' "$lua" 2>/dev/null)"
+    if [[ "$binds" == 1 && "$combos" == 1 ]]; then ok "$rice: Super+Shift+T → timer-ctl.sh switch (jeden bind)"
+    else fail "$rice: Super+Shift+T: bindów z timer-ctl.sh switch $binds, wszystkich na tę kombinację $combos (ma być 1 i 1)"; fi
+    if break_rule "${dir}waybar/style.css"; then ok "$rice: style.css ma regułę #custom-timer.break"
+    else fail "$rice: brak reguły #custom-timer.break w waybar/style.css (tura przerwy bez wyróżnienia)"; fi
+done
+# Kontrola negatywna: inna komenda pod tą kombinacją i pusta reguła nie przechodzą.
+wrong="$(printf '%s\n' 'hl.bind(mainMod .. " + SHIFT + T", hl.dsp.exec_cmd("~/archenemy/scripts/waybar/timer-ctl.sh toggle"))' | grep -cxF -- "$TIMER_BIND")"
+if [[ "$wrong" == 0 ]] && ! break_rule <(printf '#custom-timer.break {\n}\n') && ! break_rule <(printf '/* #custom-timer.break { color: red; } */\n#custom-timer { color: red; }\n') \
+    && break_rule <(printf '#custom-timer.break {\n    border-color: rgba(1, 2, 3, 0.5);\n}\n'); then
+    ok "kontrola negatywna: inna komenda, pusta reguła i reguła w komentarzu = ✗"
+else
+    fail "kontrola negatywna strażnika timera nie działa"
+fi
 
 echo ""
 echo "Wynik: $PASS ✓ / $FAIL ✗ / $SKIP skip"

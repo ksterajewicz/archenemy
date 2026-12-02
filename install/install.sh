@@ -1410,6 +1410,8 @@ seed_dat() {
 }
 seed_dat "$DATA_DIR/timer-enabled.dat"  "0"
 seed_dat "$DATA_DIR/timer-duration.dat" "25"
+# Drugi czas (przerwa pomodoro) — na niego przełącza Super+Shift+T (timer-ctl.sh switch).
+seed_dat "$DATA_DIR/timer-break.dat"    "5"
 seed_dat "$DATA_DIR/timer-color.dat"    "#ff0000"
 
 # 8l. Music stack (OPCJONALNY — rekomendacja, nie wymóg; właściciel 2026-09-20).

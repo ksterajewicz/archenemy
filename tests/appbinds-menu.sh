@@ -370,6 +370,18 @@ out="$(tui 't3\n00ff00\nq')"
 check "kolor dostaje #"                        '[[ "$(<"$A/data/timer-color.dat")" == "#00ff00" ]]'
 out="$(tui 't3\nzielony\nq')"
 check "zły kolor odrzucony"                    '[[ "$(<"$A/data/timer-color.dat")" == "#00ff00" && "$out" == *"not a #rrggbb"* ]]'
+# Drugi czas (przerwa, Super+Shift+T) — pozycja 4, numery 1–3 bez zmian.
+out="$(tui 't\n\nq')"
+check "menu pokazuje drugi czas (domyślnie 5 min) i pozycję 4" '[[ "$out" == *"40 min"*"break"*"5 min"* && "$out" == *"4) break duration (minutes)"* ]]'
+out="$(tui 't4\n7\nq')"
+check "drugi czas (przerwa) zapisany"          '[[ "$(<"$A/data/timer-break.dat")" == 7 && "$out" == *"Break duration: 7 min"* ]]'
+check "drugi czas nie rusza czasu głównego"    '[[ "$(<"$A/data/timer-duration.dat")" == 40 ]]'
+out="$(tui 't4\n0\nq')"
+check "drugi czas spoza zakresu odrzucony"     '[[ "$(<"$A/data/timer-break.dat")" == 7 && "$out" == *"not a number between"* ]]'
+out="$(tui 't4\n1000\nq')"
+check "drugi czas ponad limit odrzucony"       '[[ "$(<"$A/data/timer-break.dat")" == 7 && "$out" == *"not a number between"* ]]'
+out="$(tui 't5\n\nq')"
+check "pozycja spoza listy: bez zmian"         '[[ "$(<"$A/data/timer-break.dat")" == 7 && "$out" == *"Cancelled"* ]]'
 
 echo "== [v]/[t] zielone ✓ tylko gdy waybar działa i przyjął sygnał"
 VB="$A/data/volume-bar-style.dat"; TE="$A/data/timer-enabled.dat"
@@ -543,6 +555,18 @@ out="$(tui 'i3\nq')"
 check "pusty zrzut to nie sukces"              '[[ "$out" == *"produced no output"* && "$out" != *"Saved to"* ]] && ! ls "$H"/archenemy-diag-gaming-* >/dev/null 2>&1'
 out="$(tui 'i\nq')"
 check "Enter anuluje"                          '[[ "$out" == *"Cancelled"* ]]'
+
+echo "== [s] wszystkie skróty: bindy rice'a z prawdziwego hyprland.lua"
+# Menu skrótów czyta hyprland.lua aktywnego rice'a (jedna linia = jeden bind),
+# więc nowy bind rice'a ma się w nim pokazać bez dopisywania go gdziekolwiek.
+cp "$H/.config/hypr/hyprland.lua" "$T/hyprland.lua.fake"
+for rice in white-blue tron asia-n-rice dither-flux crt yin yang; do
+    cp "$REPO/rices/$rice/hypr/hyprland.lua" "$H/.config/hypr/hyprland.lua"
+    out="$(tui 'sq')"
+    check "[s] $rice: Super+SHIFT+T → timer-ctl.sh switch" '[[ "$out" =~ Super\+SHIFT\+T\ +~/archenemy/scripts/waybar/timer-ctl\.sh\ switch ]]'
+done
+check "[s] pokazuje też Super+T (motywy) i Super+C (schowek)" '[[ "$out" =~ Super\+T\ + && "$out" =~ Super\+C\ +~/archenemy/scripts/rofi/rofi_clipboard\.sh ]]'
+cp "$T/hyprland.lua.fake" "$H/.config/hypr/hyprland.lua"
 
 echo ""
 echo "Wynik: $PASS ✓ / $FAIL ✗"

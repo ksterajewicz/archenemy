@@ -848,11 +848,13 @@ audio_menu() {
 
 # ─── TIMER (waybar) ──────────────────────────────────────────────────────────
 
-# Ustawienia modułu custom/timer: włączenie na pasku, domyślny czas odliczania
-# i kolor tekstu. Pliki data/timer-*.dat czyta scripts/waybar/timer.sh; po
+# Ustawienia modułu custom/timer: włączenie na pasku, czas główny (domyślne
+# odliczanie), kolor tekstu i drugi czas — przerwa, na którą przełącza
+# Super+Shift+T (od 2026-12-02; pozycja 4, żeby numery 1–3 zostały bez zmian).
+# Pliki data/timer-*.dat czyta scripts/waybar/timer.sh; po
 # każdej zmianie leci sygnał 11 = pasek przerysowuje się od razu. Zielony
 # komunikat pada dopiero po wyniku sygnału (bar_change_report).
-# Sam bieg timera (start/pauza/reset) obsługuje pasek, nie to menu.
+# Sam bieg timera (start/pauza/reset/druga tura) obsługuje pasek i skrót, nie to menu.
 timer_menu() {
     local lib="$ARCHENEMY_DIR/scripts/waybar/lib/timer-state.sh"
     if [[ ! -f "$lib" ]]; then
@@ -867,7 +869,7 @@ timer_menu() {
     timer_load_state
 
     echo ""
-    echo -e "  Timer (waybar): ${CYAN}${enabled_label}${NC} · ${CYAN}$(timer_duration_minutes) min${NC} · ${CYAN}$(timer_color)${NC} · now: ${CYAN}${TIMER_STATUS}${NC}"
+    echo -e "  Timer (waybar): ${CYAN}${enabled_label}${NC} · ${CYAN}$(timer_duration_minutes) min${NC} · break ${CYAN}$(timer_break_minutes) min${NC} · ${CYAN}$(timer_color)${NC} · now: ${CYAN}${TIMER_STATUS}${NC}"
     warn_if_beta "timer module"
     if [[ "$enabled_label" == "on" ]]; then
         echo -e "    ${BLUE}1${NC}) turn off"
@@ -876,8 +878,9 @@ timer_menu() {
     fi
     echo -e "    ${BLUE}2${NC}) default duration (minutes)"
     echo -e "    ${BLUE}3${NC}) text colour (hex)"
+    echo -e "    ${BLUE}4${NC}) break duration (minutes) — the second timer, Super+Shift+T"
     echo ""
-    local ans; tui_menu_lines 0 "$( [[ "$enabled_label" == on ]] && echo 'turn off' || echo 'turn on' )" "default duration (minutes)" "text colour (hex)" || { echo -e "  ${YELLOW}Cancelled.${NC}"; return; }; ans=$((TUI_MENU_INDEX+1))
+    local ans; tui_menu_lines 0 "$( [[ "$enabled_label" == on ]] && echo 'turn off' || echo 'turn on' )" "default duration (minutes)" "text colour (hex)" "break duration (minutes)" || { echo -e "  ${YELLOW}Cancelled.${NC}"; return; }; ans=$((TUI_MENU_INDEX+1))
     local shown_msg saved_msg
 
     case "$ans" in
@@ -921,8 +924,22 @@ timer_menu() {
             write_dat "$TIMER_COLOR_DAT" "$hex" || return 1
             shown_msg="Timer colour: ${hex}"; saved_msg="timer colour ${hex}"
             ;;
+        4)
+            # Drugi czas liczy się dopiero przy przełączeniu tury (Super+Shift+T),
+            # więc bieżącego odliczania nie rusza — bez resetu.
+            local break_mins
+            read -rp "  Break duration in minutes [1-${TIMER_MAX_MINUTES}]: " break_mins
+            break_mins=$(trim "$break_mins")
+            if [[ ! "$break_mins" =~ ^[0-9]+$ ]] || (( 10#$break_mins < 1 || 10#$break_mins > TIMER_MAX_MINUTES )); then
+                echo -e "  ${RED}✗ '${break_mins}' is not a number between 1 and ${TIMER_MAX_MINUTES}.${NC}"
+                return
+            fi
+            break_mins=$(( 10#$break_mins ))
+            write_dat "$TIMER_BREAK_DAT" "$break_mins" || return 1
+            shown_msg="Break duration: ${break_mins} min (from the next Super+Shift+T)"; saved_msg="break duration ${break_mins} min"
+            ;;
         ""|$'\e') echo -e "  ${YELLOW}Cancelled.${NC}"; return ;;
-        *)  echo -e "  ${RED}✗ Pick 1, 2 or 3.${NC}"; return ;;
+        *)  echo -e "  ${RED}✗ Pick 1, 2, 3 or 4.${NC}"; return ;;
     esac
 
     bar_change_report 11 "$shown_msg" "$saved_msg" "timer module"
@@ -1281,7 +1298,7 @@ build_preview() {
         g) pvw "Which monitor shows the login form. Now: ${MENU_STATE[g]:-primary}."; pv ""
            pvw "Default: the primary monitor. A chosen monitor that is not connected falls back to the primary one." ;;
         t) pvw "Countdown on the bar. Now: ${MENU_STATE[t]:-unknown}."; pv ""
-           pvw "Turn it on or off, set the default minutes and the text colour." ;;
+           pvw "Turn it on or off, set the default minutes, the break minutes (Super+Shift+T switches between the two) and the text colour." ;;
         c) pvw "Copy selected text to the clipboard. Now: ${MENU_STATE[c]:-unknown}."; pv ""
            pvw "Change only Alacritty's save_to_clipboard setting. Restore the .bak file to undo." ;;
         f) pvw "The rice font or any installed font for the terminal, rofi menus and fastfetch. Sizes stay as the rice sets them."; pv ""

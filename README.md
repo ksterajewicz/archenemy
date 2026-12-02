@@ -262,7 +262,7 @@ archenemy/
 │   │                                 #   in the bar, in fastfetch, on the login screen and in the boot menu;
 │   │                                 #   [g] login screen: which monitor shows the login form (default: primary);
 │   │                                 #   [o] audio: system output/input (audio-devices.sh), mpd output: pipewire (recommended) / alsa;
-│   │                                 #   [t] waybar timer: on/off, default duration, color;
+│   │                                 #   [t] waybar timer: on/off, default duration, color, break duration;
 │   │                                 #   [m] mouse: speed, DPI, polling rate, acceleration, scrolling (via hypr/mouse-settings.sh);
 │   │                                 #   [k] keyboard layouts: 1–4, order (via hypr/keyboard-layouts.sh);
 │   │                                 #   [n] monitors: map, resolution, refresh rate, scale, position, new monitor, numbers (via hypr/monitor-settings.sh);
@@ -343,7 +343,9 @@ archenemy/
 │                                     #   bluetooth.sh — optional D-Bus event stream, power toggle and bluetui launcher;
 │                                     #   power choice in data/bluetooth-power.dat, "off" kept until you turn it on.
 │                                     #   timer.sh + timer-ctl.sh — countdown timer next to the clock,
-│                                     #   optional, enabled in Super+A → [t];
+│                                     #   optional, enabled in Super+A → [t]; two turns (work/break,
+│                                     #   Super+Shift+T = timer-ctl.sh switch), counts below zero and carries
+│                                     #   the overtime into the next turn, scaled by the two durations;
 │                                     #   lib/timer-state.sh — shared read/write of timer state.
 │                                     #   dnd.sh — do-not-disturb bell: state from `makoctl mode`, right-click toggles
 │                                     #   mako's do-not-disturb mode; "unavailable" icon when mako is not running.
@@ -523,7 +525,8 @@ archenemy/
 │                                     #   ncmpcpp/bindings, hyprpaper.conf), the alacritty background in nvim and zsh;
 │                                     #   no rice has a zsh/ folder (it would take a ZDOTDIR ~/.config/zsh);
 │                                     #   bar clicks in every rice, beta included: right-click toggles or mutes,
-│                                     #   left-click opens the module's panel (negative controls on broken copies).
+│                                     #   left-click opens the module's panel (negative controls on broken copies);
+│                                     #   the timer's Super+Shift+T bind and #custom-timer.break rule in every non-beta rice.
 │                                     #   waybar-clicks.sh — the left-click actions on fake programs: profile-panel.sh
 │                                     #   starts rog-control-center only on ASUS ROG, in its own session, once per
 │                                     #   double-click, with a notification when it is missing or fails to start;
@@ -595,7 +598,9 @@ archenemy/
 │                                     #   a fake /boot and /proc/cpuinfo: GRUB regenerated only after the
 │                                     #   packages are really installed, systemd-boot/unknown entries untouched.
 │                                     #   volume-bar.sh — waybar volume module on fake pactl/wpctl: headphones in any locale.
-│                                     #   timer.sh — waybar timer: running → finished, one notification with two bars at once.
+│                                     #   timer.sh — waybar timer: one alert at zero with two bars at once, then on a fake
+│                                     #   clock: counting below zero, Super+Shift+T with overtime carried both ways in the
+│                                     #   scale of the set durations, pause, reset, scroll, the old state file.
 │                                     #   rofi-power-menu.sh — Super+RShift power menu on fake rofi/pidof/systemctl (nothing
 │                                     #   is shut down): poweroff under hyprlock, confirm with Yes, Esc/No do nothing; the
 │                                     #   fake rofi (tests/lib/mock_rofi.py) models script mode, one process = one window:
@@ -1141,31 +1146,57 @@ and after 15 seconds (stays on, saved).
 
 An optional countdown timer, as a **separate island just to the right of
 the clock** (its own pill, not glued onto the clock). Disabled by default —
-enable it in `Super + A` → `[t] timer`, which also sets the default duration
-(25 min by default) and the digit color: **red `#ff0000` regardless of
-rice**, changeable to any `#rrggbb` typed into the TUI. The color goes
-through pango straight from the script, so only the digit color changes —
-the pill underneath stays in the rice's palette.
+enable it in `Super + A` → `[t] timer`, which also sets the two durations
+and the digit color: **red `#ff0000` regardless of rice**, changeable to any
+`#rrggbb` typed into the TUI. The color goes through pango straight from the
+script, so only the digit color changes — the pill underneath stays in the
+rice's palette.
 
-Bar controls: **left-click** start / pause / resume (and on a timer that's
-reached zero — dismiss the alert), **right-click** reset to the default
-duration, **scroll** ±1 minute (only works while the timer is stopped or
-paused — scroll doesn't touch a running countdown). One notification fires
-(`notify-send`) when it reaches zero, also with a bar on every monitor: the
-bars take turns under a lock on `data/`, and only the one that records the
-finish sends it. The countdown is computed from the
-wall clock, so reloading waybar or switching rice doesn't shift it.
-Disabling the timer in the TUI hides the module entirely — the clock then
-returns to exactly the center of the bar.
+**Two timers, pomodoro style.** The main duration (25 min by default, `[t] → 2`)
+is the work turn; the second one (5 min by default, `[t] → 4`) is the break.
+`Super + Shift + T` ends the current turn and starts the other one right away
+(work ↔ break; from a stopped timer it starts the break). The bar shows which
+turn runs: an hourglass for work, a cup for the break, and the break pill gets
+a stronger edge in the rice's accent (`#custom-timer.break` in each rice's
+`waybar/style.css`).
+
+**The timer does not stop at zero.** The alert fires once, as before
+(`Timer finished.` or `Break finished.`, one notification also with a bar on
+every monitor), the icon turns into the alert sign, and the counter keeps going
+below zero: `-00:01`, `-00:02`, … That overtime is carried into the next turn
+when you press `Super + Shift + T`, **scaled by the two durations you set**:
+
+- over the work time by X → the break is the break duration + X × (break ÷ work),
+- over the break by Y → the work turn is the work duration + Y × (work ÷ break).
+
+With the default 25:5 that is: 10 minutes over work → a 7-minute break
+(5 + 2); 1 minute over the break → 30 minutes of work (25 + 5). The result is
+rounded to a full second and never exceeds 999 minutes. Switching before zero
+(or from a pause before zero) starts the next turn with its plain duration.
+
+Bar controls: **left-click** start / pause / resume (a pause also freezes the
+overtime), **right-click** reset — stop and go back to the main duration —,
+**scroll** ±1 minute (only while the timer is stopped or paused before zero —
+scroll doesn't touch a running countdown). The countdown is computed from the
+wall clock, so reloading waybar or switching rice doesn't shift it. With the
+timer turned off in the TUI the module is hidden — the clock then returns to
+exactly the center of the bar — and `Super + Shift + T` changes nothing: it
+only says where to turn the timer on.
 
 Settings and state live in the machine layer (outside git):
-`data/timer-enabled.dat`, `timer-duration.dat`, `timer-color.dat`,
-`timer-state.dat`. `white-blue_beta` doesn't have the timer (the rice is
-frozen — bugfixes only).
+`data/timer-enabled.dat`, `timer-duration.dat` (work, minutes),
+`timer-break.dat` (break, minutes), `timer-color.dat`, `timer-state.dat`
+(status, turn, remaining seconds — negative in overtime —, end time, alert
+sent). A state file written before 2026-12-02 (`status=finished`, the timer
+used to wait at zero for a click) is read as a stopped timer. The bars take
+turns under a lock on `data/`, and so do clicks and the shortcut, so a turn
+switched at the very second of the alert is not lost. `white-blue_beta`
+doesn't have the timer or the shortcut (the rice is frozen — bugfixes only).
+Tests: `bash tests/timer.sh` (the state machine on a fake clock).
 
 ## Keyboard shortcuts
 
-These tables describe the seven non-beta rices. `white-blue_beta` retains its legacy binds: it has no built-in `Super+A`, `Super+C`, `Super+Tab`, `Super+Ctrl+1…4` or power-menu bind. Open settings there through rofi or the `archenemy` alias.
+These tables describe the seven non-beta rices. `white-blue_beta` retains its legacy binds: it has no built-in `Super+A`, `Super+C`, `Super+Tab`, `Super+Shift+T`, `Super+Ctrl+1…4` or power-menu bind. Open settings there through rofi or the `archenemy` alias.
 
 ### Apps
 
@@ -1178,6 +1209,7 @@ These tables describe the seven non-beta rices. `white-blue_beta` retains its le
 | `Super + S` | Game launcher (Steam) — if installed |
 | `Super + N` | Network manager (with Wi-Fi rescan) |
 | `Super + T` | Rice switcher |
+| `Super + Shift + T` | Bar timer: end the current turn and start the other one (work ↔ break), carrying overtime over (see "Timer") |
 | `Super + W` | Wallpaper switcher |
 | `Super + C` | Clipboard history (copy a saved entry, then Ctrl+V to paste) |
 | `Super + L` | Lock screen (hyprlock) |
@@ -1255,7 +1287,7 @@ You can switch the mode **live** in the TUI under `Super + A` → `[w] workspace
 Yes/no menus use the same navigation: Enter keeps the displayed default, `y`/`n` answer immediately, and Esc or EOF cancels. Digits cancel confirmations. Removing an app bind requires confirmation with default No. Monitor trials share one 15-second deadline; No, Esc, timeout or SIGHUP restores the previous monitor data and generated rules.
 
 - `[n] monitors`: arrows work for monitor, resolution, refresh rate, numbering, wallpaper roles and forgetting a monitor; `p`/`h`/`f`/`r` shortcuts remain. Scale, position and other text fields still require typed input.
-- `[m] mouse`, `[k] keyboard`, `[v] volume bar`, `[l] system logo`, `[g] login screen`, `[o] audio`, `[t] timer`, `[h] shell` and `[i] diagnostics`: selection screens use the shared menu. Numeric values, custom XKB codes, layout order, timer duration and color remain text fields. The vi-mode key capture in `[h] → 4` finishes with Enter.
+- `[m] mouse`, `[k] keyboard`, `[v] volume bar`, `[l] system logo`, `[g] login screen`, `[o] audio`, `[t] timer`, `[h] shell` and `[i] diagnostics`: selection screens use the shared menu. Numeric values, custom XKB codes, layout order, timer durations and color remain text fields. The vi-mode key capture in `[h] → 4` finishes with Enter.
 - `[p] autostart`: arrows or `j`/`k` navigate, Space/Enter toggle apps or open action rows. `/text`, global app numbers (including `1 2` and numbers on other pages), `n`/`p` pages, `s` save and `q` cancel remain available. Action rows have no numeric labels; discarding changes asks for confirmation. Desktop IDs with spaces or quotes (e.g. Steam game shortcuts) are quoted for `gtk-launch`; `Saved N apps` counts the entries written to `autostart-apps.lua`, and an ID with control characters is listed as not saved.
 - `[h] → 5` plugins and `[h] → 6` CLI tools: Space/Enter toggle checkboxes; Esc returns. Missing plugin packages require a separate `[y/N]`, CLI packages a separate `[Y/n]`.
 - `[f] fonts`: `d` rice font, `l` installed fonts (`a` toggles all fonts; more than nine fonts take the number and Enter), `u` undo; the new font is confirmed with a yes/no menu.

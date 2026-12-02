@@ -532,6 +532,25 @@ Rules that follow directly from the table:
   window and exits 0), holds a lock only for the start-up window and notifies
   when the program is missing or exits non-zero right after start
   (`bash tests/waybar-clicks.sh`).
+- **The bar timer has two turns and never stops at zero** (owner, 2026-12-02).
+  `data/timer-state.dat` holds `status` (`stopped|running|paused`), `phase`
+  (`work|break`), `remaining` (seconds, **negative = overtime**), `end` (the
+  epoch of zero, also once it has passed) and `notified` (the alert of this
+  turn was sent). `timer.sh` only records `notified` at zero and keeps the
+  status `running`; a `status=finished` from an older version is read as a
+  stopped timer. `timer-ctl.sh switch` (the `Super+Shift+T` bind of every
+  non-beta rice) starts the other turn and adds the overtime through
+  `timer_carry_seconds` — overtime × next ÷ current duration, rounded to a
+  second, the scale always taken from `timer-duration.dat` and
+  `timer-break.dat`, never a fixed 5. Every state change (`timer-ctl.sh` and
+  the alert in `timer.sh`) runs under `timer_lock`, a `flock` on `data/`
+  itself: without it a render saving `notified` overwrites a turn switched in
+  the same second. The JSON `class` is an array `[state, turn]` (`overtime`
+  from zero on); a rice styles the break through `#custom-timer.break` and
+  must not give `#custom-timer` a `color` (the digits are a pango span). The
+  time comes from `timer_now` only — `tests/timer.sh` replaces `date` with a
+  file-driven clock, so add state tests there instead of sleeping. A new rice
+  needs the bind and the `.break` rule (`tests/rice-completeness.sh`).
 - **The do-not-disturb bell reads mako, it keeps no state of its own.**
   `custom/dnd` (seven non-beta rices) runs `scripts/waybar/dnd.sh`: the state
   is the `do-not-disturb` line in `makoctl mode`, a right-click adds or removes it

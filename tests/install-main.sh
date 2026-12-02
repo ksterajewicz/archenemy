@@ -313,6 +313,7 @@ for f in monitorshyprl.lua workspaces-monitors.lua hardware-keys.lua gpu-env.lua
     [[ -s "$H/$f" ]] || missing+=" $f"
 done
 check "[8] każdy plik warstwy maszynowej istnieje${missing:+ (brak:$missing)}" '[[ -z "$missing" ]]'
+check "[8k] timer: wyłączony, czas główny 25 min, przerwa 5 min, kolor" '[[ "$(<"$A/data/timer-enabled.dat")" == 0 && "$(<"$A/data/timer-duration.dat")" == 25 && "$(<"$A/data/timer-break.dat")" == 5 && "$(<"$A/data/timer-color.dat")" == "#ff0000" ]]'
 check "[8l] ~/.config/mpd → config/mpd, output.conf (pipewire)" '[[ "$(readlink "$HOME/.config/mpd")" == "$A/config/mpd" ]] && grep -q "type.*\"pipewire\"" "$A/config/mpd/output.conf"'
 check "[8l] usługa użytkownika mpd włączona po y" 'called "systemctl --user enable --now mpd.service"'
 check "[8l] ncmpcpp.desktop skopiowany"        'cmp -s "$A/config/applications/ncmpcpp.desktop" "$HOME/.local/share/applications/ncmpcpp.desktop"'
