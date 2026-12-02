@@ -83,14 +83,15 @@ state_is() {
     if [[ "$RC" == 0 && "$OUT" == "$1" ]]; then ok "$2"; else fail "$2: kod=$RC [$OUT]"; fi
 }
 # json_is <klasa> <glif> <opis> — po run: kod 0, pusty stderr, JSON z tą klasą,
-# alt = klasa, tekst = glif i podpowiedź z „Click:” w drugiej linii.
+# alt = klasa, tekst = glif i podpowiedź z „RMB:” w drugiej linii (PPM przełącza
+# — standard kliknięć paska 2026-12-02).
 json_is() {
     local verdict
     verdict=$(python3 -c 'import json,sys
 d = json.loads(sys.argv[1])
 want = dict(text=sys.argv[3], alt=sys.argv[2], **{"class": sys.argv[2]})
 lines = d.get("tooltip", "").split("\n")
-print("ok" if all(d.get(k) == v for k, v in want.items()) and len(lines) == 2 and lines[1].startswith("Click: ") else "zly")' "$OUT" "$1" "$2" 2>/dev/null)
+print("ok" if all(d.get(k) == v for k, v in want.items()) and len(lines) == 2 and lines[1].startswith("RMB: ") else "zly")' "$OUT" "$1" "$2" 2>/dev/null)
     if [[ "$RC" == 0 && ! -s "$T/err" && "$verdict" == ok ]]; then ok "$3"
     else fail "$3: kod=$RC wyjście=[$OUT] stderr=[$(head -c 200 "$T/err")]"; fi
 }
@@ -120,7 +121,7 @@ state_is notify "state → notify"
 reset_mako default do-not-disturb
 run
 json_is dnd "$G_DND" "default + do-not-disturb → przekreślony dzwonek (dnd)"
-if [[ "$OUT" == *'"tooltip":"Do not disturb: on (app notifications hidden; archenemy and critical ones still show)\nClick: show notifications"'* ]]
+if [[ "$OUT" == *'"tooltip":"Do not disturb: on (app notifications hidden; archenemy and critical ones still show)\nRMB: show notifications"'* ]]
 then ok "podpowiedź DND: aplikacje ukryte, archenemy i krytyczne przechodzą"
 else fail "podpowiedź DND: [$OUT]"; fi
 state_is dnd "state → dnd"
@@ -189,7 +190,8 @@ for rice in rices:
         "return-type json": m.get("return-type") == "json",
         "signal 13": m.get("signal") == 13,
         "interval całkowity 10": type(m.get("interval")) is int and m.get("interval") == 10,
-        "on-click toggle": m.get("on-click") == "~/archenemy/scripts/waybar/dnd.sh toggle",
+        "PPM (on-click-right) toggle": m.get("on-click-right") == "~/archenemy/scripts/waybar/dnd.sh toggle",
+        "LPM (on-click) bez akcji": "on-click" not in m,
         "sygnał 13 tylko u custom/dnd": [k for k, v in c.items() if isinstance(v, dict) and v.get("signal") == 13] == ["custom/dnd"],
     }
     for name, good in checks.items():

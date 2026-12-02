@@ -16,12 +16,34 @@
 #   zawsze 0 (niezerowy chowa moduł bez śladu).
 #
 #   Odświeżanie bez zmian: config ma "interval": 1 i "signal": 9
-#   (on-click przełącza wyciszenie i woła pkill -RTMIN+9 waybar).
+#   (on-click-right przełącza wyciszenie i woła pkill -RTMIN+9 waybar).
 #
-#   Użycie: micmute.sh   (woła waybar; jedna linia JSON, kod zawsze 0)
+#   Kliknięcia (standard paska, decyzja właściciela 2026-12-02): PPM wycisza
+#   (komenda w configu, jak dotąd pod LPM), LPM otwiera panel wejścia dźwięku:
+#   pavucontrol na zakładce „Input Devices”. `-t 4` = --tab, numeracja od 1:
+#   Playback, Recording, Output Devices, Input Devices, Configuration
+#   (pavucontrol 6.2: src/pavuapplication.cc, mainwindow.cc selectTab).
+#   pavucontrol jest jednoinstancyjny: drugie uruchomienie pokazuje istniejące
+#   okno i przełącza zakładkę. Start w osobnej sesji (setsid -f), bo waybar
+#   przy przeładowaniu zabija procesy uruchomione z kliknięć (~AModule).
+#
+#   Użycie: micmute.sh        (woła waybar; jedna linia JSON, kod zawsze 0)
+#           micmute.sh open   (LPM; bez pavucontrol nic nie robi, kod 0)
 # =============================================
 
 set -uo pipefail
+
+# Przed LC_ALL=C niżej: panel ma dostać język użytkownika, nie locale C.
+if [[ "${1:-}" == "open" ]]; then
+    command -v pavucontrol >/dev/null 2>&1 || exit 0
+    if command -v setsid >/dev/null 2>&1; then
+        setsid -f pavucontrol -t 4 </dev/null >/dev/null 2>&1
+    else
+        pavucontrol -t 4 </dev/null >/dev/null 2>&1 &
+    fi
+    exit 0
+fi
+
 export LC_ALL=C
 
 SOURCE="@DEFAULT_AUDIO_SOURCE@"

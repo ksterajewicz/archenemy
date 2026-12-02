@@ -98,22 +98,30 @@
     // D-Bus) w pętli bez przerwy, osobno na każdym monitorze. Natychmiastowe
     // odświeżenie daje sygnał 8; 1 s to tylko backstop. Poprawione dopiero
     // w masterze waybara po wydaniu 0.15.0.
+    // Kliknięcia (standard paska, decyzja właściciela 2026-12-02: PPM przełącza
+    // albo wycisza, LPM otwiera panel modułu): PPM = następny profil
+    // (profile-switch.sh), LPM = panel profilu — rog-control-center na laptopie
+    // ASUS ROG (profile-panel.sh czyta data/hardware.dat w runtime); na innym
+    // sprzęcie panelu nie ma i LPM nic nie robi.
     "custom/profileswitcher": {
         "exec": "~/archenemy/scripts/waybar/profile-get.sh",
         "interval": 1,
         "format": "󰓅 {}",
-        "on-click": "~/archenemy/scripts/waybar/profile-switch.sh; pkill -RTMIN+8 waybar",
+        "on-click": "~/archenemy/scripts/waybar/profile-panel.sh",
+        "on-click-right": "~/archenemy/scripts/waybar/profile-switch.sh; pkill -RTMIN+8 waybar",
         "signal": 8,
         "tooltip": false
     },
     // Mikrofon (scripts/waybar/micmute.sh): glif + klasa muted/unmuted,
-    // wyciszony przygaszony w style.css jak wyłączony Bluetooth.
+    // wyciszony przygaszony w style.css jak wyłączony Bluetooth. PPM wycisza,
+    // LPM otwiera wejścia dźwięku w pavucontrol (micmute.sh open).
     "custom/micmute": {
         "exec": "~/archenemy/scripts/waybar/micmute.sh",
         "return-type": "json",
         "interval": 1,
         "format": "{}",
-        "on-click": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle; pkill -RTMIN+9 waybar",
+        "on-click": "~/archenemy/scripts/waybar/micmute.sh open",
+        "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle; pkill -RTMIN+9 waybar",
         "signal": 9,
         "tooltip": false
     },
@@ -139,8 +147,10 @@
         "on-click-right": "~/archenemy/scripts/waybar/bluetooth.sh toggle"
     },
     // Dzwonek „nie przeszkadzać” (scripts/waybar/dnd.sh): stan z makoctl mode,
-    // LPM przełącza tryb do-not-disturb maka — powiadomienia znikają, krytyczne
+    // PPM przełącza tryb do-not-disturb maka — powiadomienia znikają, krytyczne
     // (urgency=critical: koniec timera, błędy archenemy) przechodzą (mako/config).
+    // LPM nic nie robi: nie ma panelu powiadomień do otwarcia (standard paska:
+    // PPM wycisza, LPM otwiera panel).
     // Po kliknięciu skrypt sam wysyła sygnał 13; interval 10 to tylko backstop:
     // waybar startuje w hyprland.lua przed makiem, a restart maka zeruje tryby.
     // Mako nie działa → ikona „niedostępne”, kod 0 (moduł nie znika).
@@ -150,7 +160,7 @@
         "format": "{}",
         "interval": 10,
         "signal": 13,
-        "on-click": "~/archenemy/scripts/waybar/dnd.sh toggle"
+        "on-click-right": "~/archenemy/scripts/waybar/dnd.sh toggle"
     },
     "network": {
         "format-wifi":         "󰖩 {essid}",

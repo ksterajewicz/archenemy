@@ -498,9 +498,27 @@ Rules that follow directly from the table:
   disappears; use `rgba()`. In `:hover` use `background-color`, the `background`
   shorthand resets the image. `bash tests/waybar-launcher.sh`,
   `bash tests/launcher-logo.sh`.
+- **Bar clicks: right-click toggles or mutes, left-click opens the module's
+  panel** (owner, 2026-12-02) — power profile (`profile-switch.sh` /
+  `profile-panel.sh`: rog-control-center only with `asus` in
+  `data/hardware.dat`, read at run time), microphone (mute / `micmute.sh
+  open` = `pavucontrol -t 4`), volume (mute / `pavucontrol`), Bluetooth
+  (power / bluetui), do-not-disturb (toggle / no left-click: there is no
+  panel). The timer is the exception (left start/pause, right reset). A new
+  module or rice follows the table in `tests/rice-completeness.sh`
+  (`STANDARD`), which checks every rice, beta included. A program opened from
+  a click must start in its own session (`setsid -f`): waybar 0.16.0
+  `AModule::~AModule` sends SIGTERM to the process groups it started from
+  clicks, so on reload or `Super+T` a panel started straight from `on-click`
+  dies with the bar. `profile-panel.sh` is also what the generated
+  `XF86Launch1` bind calls; it leaves the single instance to
+  rog-control-center (a second start tells the running one to show its
+  window and exits 0), holds a lock only for the start-up window and notifies
+  when the program is missing or exits non-zero right after start
+  (`bash tests/waybar-clicks.sh`).
 - **The do-not-disturb bell reads mako, it keeps no state of its own.**
   `custom/dnd` (seven non-beta rices) runs `scripts/waybar/dnd.sh`: the state
-  is the `do-not-disturb` line in `makoctl mode`, a click adds or removes it
+  is the `do-not-disturb` line in `makoctl mode`, a right-click adds or removes it
   with `makoctl mode -a`/`-r` (`-t` only exists since mako 1.9), success is the
   state read back, then the script sends `pkill -RTMIN+13 -x waybar` itself
   (`"signal": 13`; `"interval": 10` is only a backstop — waybar starts before

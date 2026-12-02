@@ -2,7 +2,9 @@
 # =============================================
 #   archenemy - dnd.sh
 #   Dzwonek „nie przeszkadzać” w waybarze (moduł custom/dnd, return-type
-#   json, 2026-11-23). Kliknięcie przełącza tryb mako "do-not-disturb";
+#   json, 2026-11-23). PPM przełącza tryb mako "do-not-disturb" (standard
+#   kliknięć paska 2026-12-02: PPM wycisza, jak głośność i mikrofon; LPM nic
+#   nie robi — nie ma panelu powiadomień do otwarcia);
 #   sekcja [mode=do-not-disturb] w rices/*/mako/config chowa wtedy
 #   powiadomienia APLIKACJI (invisible=1). Przechodzą: krytyczne (sekcja
 #   [mode=do-not-disturb urgency=critical], także z aplikacji) i wszystkie
@@ -90,13 +92,13 @@ render() {
     case "$(dnd_state)" in
         dnd)
             text="$GLYPH_DND"; class=dnd
-            tooltip='Do not disturb: on (app notifications hidden; archenemy and critical ones still show)\nClick: show notifications' ;;
+            tooltip='Do not disturb: on (app notifications hidden; archenemy and critical ones still show)\nRMB: show notifications' ;;
         notify)
             text="$GLYPH_NOTIFY"; class=notify
-            tooltip='Notifications: on\nClick: do not disturb' ;;
+            tooltip='Notifications: on\nRMB: do not disturb' ;;
         *)
             text="$GLYPH_UNAVAILABLE"; class=unavailable
-            tooltip='Notifications: mako is not running\nClick: check again' ;;
+            tooltip='Notifications: mako is not running\nRMB: check again' ;;
     esac
     # Same stałe napisy (bez cudzysłowów i ukośników) — JSON składany ręcznie.
     printf '{"text":"%s","alt":"%s","class":"%s","tooltip":"%s"}\n' "$text" "$class" "$class" "$tooltip"

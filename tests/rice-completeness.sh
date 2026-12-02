@@ -162,6 +162,85 @@ for dir in "$RICES"/*/; do
     done
 done
 
+# Standard kliknięć paska (decyzja właściciela 2026-12-02): PPM przełącza albo
+# wycisza, LPM otwiera panel modułu; moduł bez panelu (DND) nie ma LPM. Timer
+# jest świadomym wyjątkiem (LPM start/pauza, PPM reset). Sprawdzany jest KAŻDY
+# rice z glob-a, także beta — dla modułów, które ma; rice parytetu musi mieć
+# wszystkie moduły z listy, więc brak modułu albo stare kliknięcie w jednym
+# rice'ie = ✗. Komenda zaczynająca się od ~/archenemy/ musi wskazywać istniejący
+# plik repo. Kontrola negatywna: trzy zepsute kopie configu (w pamięci).
+echo "── kliknięcia waybara: PPM przełącza/wycisza, LPM otwiera panel"
+clicks_out=$(python3 - "$REPO" "${EXCEPTIONS[*]}" <<'PY'
+import copy, json, os, re, sys
+repo, beta = sys.argv[1], sys.argv[2].split()
+W = "~/archenemy/scripts/waybar/"
+MUTE_SINK = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+# moduł: (LPM = on-click, PPM = on-click-right); None = bez akcji
+STANDARD = {
+    "custom/profileswitcher": (W + "profile-panel.sh", W + "profile-switch.sh; pkill -RTMIN+8 waybar"),
+    "custom/micmute": (W + "micmute.sh open", "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle; pkill -RTMIN+9 waybar"),
+    "custom/volumebar": ("pavucontrol", MUTE_SINK),
+    "pulseaudio": ("command -v pavucontrol >/dev/null && pavucontrol", MUTE_SINK),
+    "custom/bluetooth": (W + "bluetooth.sh open", W + "bluetooth.sh toggle"),
+    "custom/dnd": (None, W + "dnd.sh toggle"),
+    "custom/timer": (W + "timer-ctl.sh toggle", W + "timer-ctl.sh reset"),
+}
+REQUIRED_PARITY = ["custom/profileswitcher", "custom/micmute", "custom/volumebar",
+                   "custom/bluetooth", "custom/dnd", "custom/timer"]
+REQUIRED_BETA = ["custom/profileswitcher", "custom/micmute", "pulseaudio"]
+
+def load(rice):
+    text = open(f"{repo}/rices/{rice}/waybar/config.jsonc", encoding="utf-8").read()
+    return json.loads(re.sub(r"(?m)^\s*//.*$", "", text))
+
+def problems(cfg, required):
+    bad = []
+    bar = [m for side in ("modules-left", "modules-center", "modules-right") for m in cfg.get(side, [])]
+    for name in required:
+        if name not in bar or not isinstance(cfg.get(name), dict):
+            bad.append(f"brak modułu {name}")
+    for name, want in STANDARD.items():
+        module = cfg.get(name)
+        if not isinstance(module, dict):
+            continue
+        for key, label, value in (("on-click", "LPM", want[0]), ("on-click-right", "PPM", want[1])):
+            if module.get(key) != value:
+                bad.append(f"{name}: {label} ({key}) = {module.get(key)!r}, ma być {value!r}")
+            command = module.get(key)
+            if isinstance(command, str) and command.startswith("~/archenemy/"):
+                path = os.path.join(repo, command.split()[0].rstrip(";")[len("~/archenemy/"):])
+                if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+                    bad.append(f"{name}: {key} woła nieistniejący albo niewykonywalny {command.split()[0]}")
+    return bad
+
+rices = sorted(d for d in os.listdir(f"{repo}/rices") if os.path.isfile(f"{repo}/rices/{d}/waybar/config.jsonc"))
+for rice in rices:
+    bad = problems(load(rice), REQUIRED_BETA if rice in beta else REQUIRED_PARITY)
+    print(("ok" if not bad else "FAIL") + f" {rice}: kliknięcia według standardu" + ("" if not bad else ": " + "; ".join(bad)))
+
+# Kontrola negatywna na kopii pierwszego rice'a parytetu: dawny układ (profil
+# pod LPM), DND pod LPM, moduł zdjęty z paska — każda musi dać naruszenie.
+base = next(r for r in rices if r not in beta)
+old_profile = copy.deepcopy(load(base))
+old_profile["custom/profileswitcher"]["on-click"] = STANDARD["custom/profileswitcher"][1]
+del old_profile["custom/profileswitcher"]["on-click-right"]
+old_dnd = copy.deepcopy(load(base))
+old_dnd["custom/dnd"]["on-click"] = old_dnd["custom/dnd"].pop("on-click-right")
+no_mic = copy.deepcopy(load(base))
+no_mic["modules-right"].remove("custom/micmute")
+caught = [bool(problems(c, REQUIRED_PARITY)) for c in (old_profile, old_dnd, no_mic)]
+clean = not problems(load(base), REQUIRED_PARITY)
+print(("ok" if all(caught) and clean else "FAIL")
+      + f" kontrola negatywna ({base}): profil pod LPM, DND pod LPM i brak modułu mikrofonu = ✗ ({sum(caught)}/3)")
+PY
+) || clicks_out="FAIL sprawdzenie kliknięć nie wykonało się (python3)"
+while IFS= read -r line; do
+    case "$line" in
+        ok\ *) ok "${line#ok }" ;;
+        *)     fail "${line#FAIL }" ;;
+    esac
+done <<< "$clicks_out"
+
 echo ""
 echo "Wynik: $PASS ✓ / $FAIL ✗ / $SKIP skip"
 (( FAIL == 0 ))
