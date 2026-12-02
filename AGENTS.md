@@ -477,6 +477,27 @@ Rules that follow directly from the table:
   Rows are addressed by index, never by text. `bash tests/rofi-clipboard.sh`
   counts new PIDs while a 750-entry menu is built (best of three runs) instead
   of measuring time.
+- **Clipboard menu: what rofi gets is `SHOWN`, never `LABELS`** (owner,
+  2026-12-02, "variant A"). An entry that looks like a password or a secret
+  key is listed as `•••••••• (N characters)` — in the main list and in
+  `Delete entry` — and only `Alt+R` (`-kb-custom-1`, rofi exits with 10 and
+  prints the row index) puts the real preview of that one row into `SHOWN`;
+  the menu then reopens with `-selected-row`. The rule lives in ONE function,
+  `clipboard_looks_secret` in `scripts/rofi/lib/clipboard-secrets.sh`, and
+  judges the one-line preview from `cliphist list` (no decode per entry): a
+  known token prefix anywhere, or a single word of 8–64 characters with three
+  of four character kinds that is not a URL, e-mail, path, file name, date,
+  `host:port` or colour; `.`, `-`, `_` are not symbols
+  (`CLIP_SECRET_WEAK_SYMBOLS`). A new exception or prefix needs a row in
+  `tests/clipboard-secrets.sh` on both sides (hidden and shown). Test tokens
+  are built at run time from fragments — a literal one trips
+  `tests/secrets.sh` and gitleaks. The script refuses to open without the
+  library (it would show passwords in clear). Password managers are a
+  different mechanism: `wl-paste --watch` sets `CLIPBOARD_STATE=sensitive`
+  for `x-kde-passwordManagerHint` (wl-clipboard 2.3.0+) and `cliphist store`
+  skips it (0.5.0+), which only works while the rices' autostart calls
+  `cliphist store` straight from `wl-paste --watch` — no wrapper script in
+  between.
 - **App launcher: `scripts/rofi/rofi_drun.sh` is the only way to open
   `rofi -show drun`.** On Enter with no match rofi runs the typed text as a
   command and has no option to disable that in drun mode, so the script sets

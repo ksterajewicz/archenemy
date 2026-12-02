@@ -317,6 +317,8 @@ archenemy/
 │   │                                 #   polkit-agent.sh — starts hyprpolkitagent from the rices' autostart
 │   │                                 #   (no enable; a failure is one quiet log line, always exit 0).
 │   ├── rofi/                         # Rofi menus: app launcher (rofi_drun.sh), rices, wallpapers, clipboard history (rofi_clipboard.sh), network (with rescan), power.
+│   │                                 #   lib/clipboard-secrets.sh — "this clipboard entry looks like a password or a secret key":
+│   │                                 #   the one heuristic behind the masked rows of Super+C.
 │   │                                 #   lib/rofi-preview.sh — PNG previews in Super+W / Super+T (3-column
 │   │                                 #   grid with big icons; lazy wallpaper thumbnails in data/thumbs/).
 │   ├── wallpapers/                   # lib/dither-flux-sizes.sh — which dither-flux wallpapers the current
@@ -578,7 +580,12 @@ archenemy/
 │                                     #   micmute.sh on a fake wpctl (muted/unmuted class, always exit 0).
 │                                     #   rofi-clipboard.sh — clipboard selection, deletion, clearing, previews and dependency errors on mocks;
 │                                     #   a 750-entry history: same rows in the same order, no process per entry (PID count,
-│                                     #   not time), previews only for the 48 newest images, hung decodes do not block the menu.
+│                                     #   not time), previews only for the 48 newest images, hung decodes do not block the menu;
+│                                     #   password-like entries masked in both lists, Enter copies the real value, Alt+R reveals
+│                                     #   one entry at a time; the rices' wl-paste watchers call `cliphist store` directly.
+│                                     #   clipboard-secrets.sh — the password heuristic on a table of examples: hidden (passwords,
+│                                     #   token prefixes built at run time, PEM keys) and shown (words, numbers, dates, URLs,
+│                                     #   paths, file names, commit hashes, technical names), known limits, no process per entry.
 │                                     #   keyboard-layouts.sh — [k] on a fake HOME/hyprctl/evdev.lst: 1–4 known
 │                                     #   codes, reload + read-back, switch N, the TUI menu driven via stdin.
 │                                     #   nix-paths.sh — no /usr/share (NixOS): evdev.lst from Nix profiles or
@@ -1013,10 +1020,52 @@ the menu still feels slow, time the two parts on their own:
 The existing `wl-paste` watchers store text and images using `cliphist` (default
 750 entries in `~/.cache/cliphist/db`). Both `cliphist` and `wl-clipboard` are
 required packages. History persists across logins and may contain private data.
-`cliphist` skips data marked `CLIPBOARD_STATE=sensitive` by `wl-paste`; this menu
-preserves that behavior. Verify KeePassXC's sensitive clipboard handling in your
-live session: do not assume every application marks secrets correctly.
-See the [cliphist 0.7 source](https://github.com/sentriz/cliphist/blob/v0.7.0/cliphist.go).
+
+**Entries that look like passwords are hidden** (since 2026-12-02). Such an
+entry is listed as `•••••••• (N characters)` instead of its text, in the main
+list and in `Delete entry`. Enter still copies the real value. `Alt+R` shows
+the selected entry: the menu reopens on the same row with that one entry
+readable; `Alt+R` on it hides it again, and on another hidden entry it moves
+the reveal there. The prompt mentions `Alt+R` only when the history has hidden
+entries. Typing a filter does not search hidden values. An entry looks like a
+password when (one function, `scripts/rofi/lib/clipboard-secrets.sh`; the
+table of examples is `tests/clipboard-secrets.sh`):
+
+- it contains a known secret prefix: GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`,
+  `ghr_`, `github_pat_`), GitLab (`glpat-`), an `sk-…` key with a digit, Stripe
+  (`sk_live_`, `rk_test_`, …), Slack (`xoxb-`, …), AWS (`AKIA…`, `ASIA…`),
+  Google (`AIza…`), a JWT, or a PEM private key header;
+- or it is a single word without spaces, 8–64 characters long, with at least
+  three of: lowercase letters, uppercase letters, digits, symbols — unless it
+  is a URL, an e-mail address, a path or file name, a date, `host:port` or a
+  `#rrggbb` colour.
+
+The separators `.`, `-` and `_` do not count as symbols: otherwise branch,
+package and file names (`waybar-timer-2026-12-02`, `python3.12-venv`,
+`README.md`, `HDMI-A-1`) would all be hidden. The price: a password made only
+of lowercase letters, digits and such a separator (`qwerty-2024`) stays
+visible, and so does one with slashes that reads like a path; a name that
+mixes cases and digits (`iPhone15Pro`) is hidden. Set
+`CLIP_SECRET_WEAK_SYMBOLS=''` in the library to count every non-alphanumeric
+character. This protects against someone looking at your screen, it is not a
+vault: the history still stores the text (`cliphist list` prints it) until you
+use `Clear history` or `cliphist wipe`.
+
+**Passwords copied from a password manager never reach the history.**
+KeePassXC and other managers mark what they copy with the
+`x-kde-passwordManagerHint` MIME type. `wl-paste --watch` (wl-clipboard 2.3.0
+or newer) then starts the watcher with `CLIPBOARD_STATE=sensitive`, and
+`cliphist store` (0.5.0 or newer) skips such an entry — see `wl-clipboard(1)`,
+"ENVIRONMENT", and the
+[cliphist 0.7 source](https://github.com/sentriz/cliphist/blob/v0.7.0/cliphist.go).
+Every rice starts `wl-paste --type text --watch cliphist store` (and the image
+watcher) directly, so nothing in between drops that variable;
+`tests/rofi-clipboard.sh` checks those autostart lines. To check on your
+machine: copy a password in the manager, run `wl-paste --list-types` (it must
+list `x-kde-passwordManagerHint`) and `cliphist list | head -n 1` (the password
+must not be there). With an older wl-clipboard, or a program that does not set
+the hint, the password is stored like any text — then the mask above is what
+hides it in the menu.
 
 ## Bluetooth (optional)
 
@@ -1211,7 +1260,7 @@ These tables describe the seven non-beta rices. `white-blue_beta` retains its le
 | `Super + T` | Rice switcher |
 | `Super + Shift + T` | Bar timer: end the current turn and start the other one (work ↔ break), carrying overtime over (see "Timer") |
 | `Super + W` | Wallpaper switcher |
-| `Super + C` | Clipboard history (copy a saved entry, then Ctrl+V to paste) |
+| `Super + C` | Clipboard history (copy a saved entry, then Ctrl+V to paste; entries that look like passwords are hidden, `Alt+R` shows the selected one) |
 | `Super + L` | Lock screen (hyprlock) |
 | `Super + K` | Switch keyboard layout (next on your list) |
 | `Super + Ctrl + 1…4` | Switch straight to keyboard layout #1–4 of your list (`Super + A` → `[k]`) |

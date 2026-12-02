@@ -52,6 +52,9 @@ answers=(p/'answers').read_text().splitlines()
 a=answers.pop(0) if answers else 'ESC'
 (p/'answers').write_text('\n'.join(answers)+'\n' if answers else '')
 if a=='ESC': sys.exit(1)
+# R<indeks> = Alt+R (kb-custom-1) na tym wierszu: rofi wypisuje indeks i wychodzi z kodem 10.
+if a.startswith('R'):
+    print(a[1:]); sys.exit(10)
 print(a)
 MOCK
 # Miniatury są atrapami: sprawdzamy protokół i sprzątanie, nie renderowanie PNG.
@@ -196,6 +199,87 @@ started=$SECONDS; DECODE_MODE=hang run; elapsed=$(( SECONDS - started ))
 check "KONTRAKT: hung preview decodes do not block the menu (${elapsed} s, limit 6 s)" test "$elapsed" -lt 6
 check 'hung preview decodes: menu opens with all rows, no icons' python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert b"\0icon" not in b; assert b.count(b"\n") == 22' "$T/menu-0"
 check 'hung preview decodes: private cache is removed' test -z "$(find "$XDG_CACHE_HOME" -mindepth 1 -print -quit)"
+# ── Hasła i tajne klucze (decyzja właściciela 2026-12-02, wariant A): wpis, który
+# wygląda jak hasło, ma w menu maskę zamiast treści; Enter kopiuje prawdziwą
+# wartość, Alt+R (kb-custom-1, kod 10) odsłania zaznaczony wpis. Sama heurystyka:
+# tests/clipboard-secrets.sh. Token składany w czasie biegu (tests/secrets.sh).
+PASSWORD='x7F#kP2mQ9'
+TOKEN="gh""p_$(printf 'a%.0s' {1..36})"
+MASK_P='•••••••• (10 characters)'
+MASK_T='•••••••• (40 characters)'
+secret_history() { printf '30\t%s\n29\tplain text entry\n28\t%s\n' "$PASSWORD" "$TOKEN" > "$T/history"; }
+menu_is() { printf '%s\n' "${@:2}" > "$T/expected-menu"; cmp -s "$T/expected-menu" "$T/menu-$1"; }
+no_plain_secret() { ! grep -qF -e "$PASSWORD" -e "$TOKEN" "$T"/menu-*; }
+rofi_call() { sed -n "$1p" "$T/rofi-args"; }   # argumenty N-tego okna rofi (repr listy)
+reset_case ESC; secret_history; run
+check 'password-like entries are masked, others are not' menu_is 0 "$MASK_P" 'plain text entry' "$MASK_T" 'Delete entry' 'Clear history'
+check 'the menu never receives the hidden values' no_plain_secret
+has_reveal_key() { [[ "$(rofi_call 1)" == *"'-kb-custom-1', 'Alt+r'"* && "$(rofi_call 1)" == *"'Clipboard history (Alt+R reveals):'"* ]]; }
+check 'reveal key and its hint are passed only to a menu with hidden entries' has_reveal_key
+reset_case 0; secret_history; run
+check 'Enter on a masked entry decodes its real ID' grep -qx 'decode 30' "$T/commands"
+printf 'full entry 30\nsecond line\n' > "$T/expected"
+check 'Enter on a masked entry copies the real value' cmp -s "$T/expected" "$T/copied"
+check 'copying a masked entry never reveals it in the menu' no_plain_secret
+reset_case R0 ESC; secret_history; run
+check 'Alt+R reveals the selected entry only' menu_is 1 "$PASSWORD" 'plain text entry' "$MASK_T" 'Delete entry' 'Clear history'
+reopened_on_row() { [[ "$(rofi_call "${2:-2}")" == *"'-selected-row', '$1'"* ]]; }   # $2 = które okno (domyślnie drugie)
+check 'the menu reopens on the same row' reopened_on_row 0
+check 'Alt+R alone performs no clipboard operation' test "$(cat "$T/commands")" = list
+reset_case R0 R0 ESC; secret_history; run
+check 'Alt+R again hides the entry' menu_is 2 "$MASK_P" 'plain text entry' "$MASK_T" 'Delete entry' 'Clear history'
+reset_case R0 R2 ESC; secret_history; run
+check 'revealing another entry hides the first one' menu_is 2 "$MASK_P" 'plain text entry' "$TOKEN" 'Delete entry' 'Clear history'
+check 'the menu reopens on the newly revealed row' reopened_on_row 2 3
+reset_case R1 ESC; secret_history; run
+same_as_first() { cmp -s "$T/menu-0" "$T/menu-1"; }
+check 'Alt+R on an ordinary entry changes nothing' same_as_first
+check 'Alt+R on an ordinary entry keeps the row' reopened_on_row 1
+reset_case R3 ESC; secret_history; run
+check 'Alt+R on an action row changes nothing and runs no action' same_as_first
+only_listed() { [[ ! -e "$T/deleted" && "$(cat "$T/commands")" == list ]]; }
+check 'Alt+R on an action row deletes nothing' only_listed
+reset_case R0 0; secret_history; run
+check 'Enter after revealing copies that entry' grep -qx 'decode 30' "$T/commands"
+reset_case 3 0; secret_history; run
+check 'Delete entry list is masked too' menu_is 1 "$MASK_P" 'plain text entry' "$MASK_T"
+check 'Delete entry removes the masked entry by ID' test "$(cat "$T/deleted")" = 30
+check 'deleting never reveals hidden values' no_plain_secret
+reset_case 3 R2 2; secret_history; run
+check 'Alt+R works in the Delete entry list' menu_is 2 "$MASK_P" 'plain text entry' "$TOKEN"
+check 'the revealed entry is the one deleted' test "$(cat "$T/deleted")" = 28
+reset_case ESC; run
+no_reveal_key() { [[ "$(rofi_call 1)" != *kb-custom* && "$(rofi_call 1)" == *"'Clipboard history:'"* ]]; }
+check 'history without hidden entries: plain prompt, no reveal key' no_reveal_key
+reset_case ESC
+printf '27\t%s…\n26\t[[ binary data 2 MiB png 1920x1080 ]]\n' "sk""-proj-$(printf 'e%.0s' {1..40})9$(printf 'f%.0s' {1..51})" > "$T/history"
+DECODE_MODE=fail run
+check 'a key cut by the preview width is masked as 100+ characters; an image label is not masked' menu_is 0 '•••••••• (100+ characters)' '[[ binary data 2 MiB png 1920x1080 ]]' 'Delete entry' 'Clear history'
+# Sesja bez locale UTF-8: długość w masce dalej w znakach, nie w bajtach.
+reset_case ESC; printf '25\tZażółć1Gęślą!\n' > "$T/history"
+LC_ALL=C run
+check 'non-UTF-8 session locale: the mask counts characters, not bytes' menu_is 0 '•••••••• (13 characters)' 'Delete entry' 'Clear history'
+# Bez biblioteki heurystyki menu się nie otwiera — nie pokazuje wtedy haseł jawnie.
+mkdir -p "$T/alone"; cp "$GATE" "$T/alone/rofi_clipboard.sh"
+reset_case 0; secret_history
+bash "$T/alone/rofi_clipboard.sh" > "$T/stdout" 2> "$T/stderr"; RC=$?
+check 'missing heuristic library: error, exit 1' test "$RC" = 1
+check 'missing heuristic library: the message names the file' grep -q 'clipboard-secrets.sh is missing' "$T/message"
+nothing_opened() { [[ ! -e "$T/menu-0" && ! -e "$T/commands" ]]; }
+check 'missing heuristic library: no menu, no clipboard access' nothing_opened
+# Hasła z menedżerów haseł nie trafiają do historii wcale: wl-paste --watch
+# ustawia CLIPBOARD_STATE=sensitive dla wpisu z x-kde-passwordManagerHint
+# (wl-clipboard 2.3.0+), a `cliphist store` taki wpis pomija (cliphist 0.5.0+).
+# Warunek po stronie archenemy: autostart woła `cliphist store` wprost z
+# wl-paste --watch, bez skryptu pośredniego, który zgubiłby tę zmienną.
+for rice in white-blue tron asia-n-rice dither-flux crt yin yang white-blue_beta; do
+    lua="$REPO/rices/$rice/hypr/hyprland.lua"
+    text_watch="$(grep -cF 'hl.exec_cmd("wl-paste --type text  --watch cliphist store")' "$lua")"
+    image_watch="$(grep -cF 'hl.exec_cmd("wl-paste --type image --watch cliphist store")' "$lua")"
+    all_store="$(grep -cF 'cliphist store' "$lua")"
+    direct_watchers() { [[ "$text_watch" == 1 && "$image_watch" == 1 && "$all_store" == 2 ]]; }
+    check "clipboard watchers in $rice call cliphist store directly (sensitive entries are skipped)" direct_watchers
+done
 # Izolowany PATH pozwala sprawdzić braki także na maszynie z prawdziwym cliphist.
 mkdir "$T/limited"
 ln -s "$(command -v dirname)" "$T/limited/dirname"
