@@ -25,6 +25,7 @@ case "$1" in
             fail) exit 1 ;;
             partial) printf 'partial entry'; exit 1 ;;
             empty) exit 0 ;;
+            hang) exec sleep 30 ;;
         esac
         if [[ -n "${DECODE_FILE:-}" ]]; then cat "$DECODE_FILE"
         else printf 'full entry %s\nsecond line\n' "$2"; fi ;;
@@ -123,6 +124,78 @@ check 'image entry carries rofi icon metadata' python3 -c 'import pathlib,sys; b
 check 'image previews decode only numeric ID' grep -qx 'decode 92' "$T/commands"
 check 'icon size override only with images' grep -q 'element-icon' "$T/rofi-args"
 check 'private image cache is removed on Esc' test -z "$(find "$XDG_CACHE_HOME" -mindepth 1 -print -quit)"
+# ── Duża historia (zgłoszenie właściciela 2026-12-02: Super+C „włącza się bardzo
+# wolno”). cliphist trzyma domyślnie 750 wpisów; dawniej każdy wpis kosztował
+# podpowłokę i dwa `tr`, a każdy obraz narzędzie miniatur. Sprawdzamy wynik na
+# pełnej historii oraz to, że liczba procesów nie rośnie z liczbą wpisów.
+big_history() {  # $1 = liczba wpisów; ID malejąco jak w `cliphist list`
+    local i
+    for (( i = $1; i >= 1; i-- )); do printf '%d\tentry %d\n' "$i" "$i"; done
+}
+reset_case 749
+big_history 750 > "$T/history"
+# W środku historii wpis ze znakami sterującymi (ESC, BEL) i tabulatorem.
+sed -i $'s/^400\tentry 400$/400\tesc\e[31m\a\ttab/' "$T/history"
+run
+big_history 750 | cut -f2 | sed 's/^entry 400$/esc[31m tab/' > "$T/expected-menu"
+printf 'Delete entry\nClear history\n' >> "$T/expected-menu"
+check '750 entries: every row once, same order, sanitized' cmp -s "$T/expected-menu" "$T/menu-0"
+check '750 entries: last row decodes the oldest ID' grep -qx 'decode 1' "$T/commands"
+check '750 entries: one list call, one decode' test "$(grep -c . "$T/commands")" = 2
+printf 'full entry 1\nsecond line\n' > "$T/expected"
+check '750 entries: the selected entry reaches wl-copy' cmp -s "$T/expected" "$T/copied"
+reset_case 750 0
+big_history 750 > "$T/history"
+run
+check '750 entries: Delete entry removes the chosen ID' test "$(cat "$T/deleted")" = 750
+# Wiersze są dzielone w pamięci (bez `read`): wzorce powłoki, odstępy i wiersze
+# bez ID muszą wyjść tak samo jak z pętli `while read`.
+reset_case ESC
+# shellcheck disable=SC2016  # dosłowne $HOME i `id` to dane testu, nie kod
+printf '9\t*\n8\t/etc/*\n\n7\t  two  spaces  \nnot-an-entry\n6x\tbad id\n5\t[a-z]? $HOME `id`\n' > "$T/history"
+( cd / && run )
+# shellcheck disable=SC2016
+printf '*\n/etc/*\n  two  spaces  \n[a-z]? $HOME `id`\nDelete entry\nClear history\n' > "$T/expected-menu"
+check 'glob characters, spaces and shell syntax stay literal text' cmp -s "$T/expected-menu" "$T/menu-0"
+# Liczba procesów zamiast czasu (czas zależy od maszyny i obciążenia): różnica
+# numerów PID sprzed i po zbudowaniu menu, najlepszy z trzech biegów (inne
+# procesy systemu też biorą PID-y). Stary kod: ponad 2250 procesów na 750
+# wpisów; nowy: kilkanaście, niezależnie od liczby wpisów.
+pid_probe() { bash -c 'echo $$'; }
+best=""
+for _ in 1 2 3; do
+    reset_case ESC
+    big_history 750 > "$T/history"
+    before=$(pid_probe); run; after=$(pid_probe)
+    delta=$(( after - before ))
+    (( delta > 0 )) || continue   # zawinięcie numeracji PID: bieg bez wyniku
+    [[ -n "$best" ]] && (( best <= delta )) || best=$delta
+done
+no_process_per_entry() { [[ -n "$best" ]] && (( best < 400 )); }
+check "750 entries: no process per entry (${best:-?} new PIDs in the best of 3 runs, limit 400)" no_process_per_entry
+# Obrazy: podgląd dostaje tylko 48 najnowszych (IMAGE_MAX), reszta samą etykietę.
+image_history() {  # $1 = liczba wpisów-obrazów
+    local i
+    for (( i = $1; i >= 1; i-- )); do printf '%d\t[[ binary data 2 MiB png 1920x1080 ]]\n' "$i"; done
+}
+# Budżet czasu podniesiony hakiem testowym: tu liczy się sam limit liczby
+# (budżet 1 s sprawdza KONTRAKT niżej), a atrapa cliphist na wolnej maszynie
+# potrzebuje na 48 dekodowań więcej niż sekundę.
+reset_case ESC; image_history 60 > "$T/history"
+ARCHENEMY_TEST=1 ARCHENEMY_CLIPBOARD_BUDGET_MS=60000 run
+check '60 images: 48 newest are decoded for previews' test "$(grep -c '^decode ' "$T/commands")" = 48
+check '60 images: the oldest previewed is ID 13' grep -qx 'decode 13' "$T/commands"
+check '60 images: 48 rows carry an icon, 60 rows listed' python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert b.count(b"\0icon\x1f") == 48, b.count(b"\0icon\x1f"); assert b.count(b"\n") == 62, b.count(b"\n")' "$T/menu-0"
+check '60 images: private cache is removed on Esc' test -z "$(find "$XDG_CACHE_HOME" -mindepth 1 -print -quit)"
+reset_case ESC; image_history 3 > "$T/history"; DECODE_MODE=fail run
+check 'failed preview decode: row without an icon, menu still opens' python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert b"\0icon" not in b; assert b.count(b"\n") == 5' "$T/menu-0"
+# KONTRAKT (bez skali): zawieszony cliphist decode nie blokuje menu — każdy
+# decode ma limit 1 s, a wszystkie podglądy razem budżet 1 s (IMAGE_BUDGET_MS).
+reset_case ESC; image_history 20 > "$T/history"
+started=$SECONDS; DECODE_MODE=hang run; elapsed=$(( SECONDS - started ))
+check "KONTRAKT: hung preview decodes do not block the menu (${elapsed} s, limit 6 s)" test "$elapsed" -lt 6
+check 'hung preview decodes: menu opens with all rows, no icons' python3 -c 'import pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert b"\0icon" not in b; assert b.count(b"\n") == 22' "$T/menu-0"
+check 'hung preview decodes: private cache is removed' test -z "$(find "$XDG_CACHE_HOME" -mindepth 1 -print -quit)"
 # Izolowany PATH pozwala sprawdzić braki także na maszynie z prawdziwym cliphist.
 mkdir "$T/limited"
 ln -s "$(command -v dirname)" "$T/limited/dirname"

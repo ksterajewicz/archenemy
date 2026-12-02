@@ -461,6 +461,22 @@ Rules that follow directly from the table:
   defaults. The mode command is a bare file name found through
   `PATH`: rofi splits the mode list on `,` and `#`. `bash tests/rofi-power-menu.sh`
   (mock: `tests/lib/mock_rofi.py`).
+- **Clipboard menu (`Super+C`, `scripts/rofi/rofi_clipboard.sh`): no process
+  per entry.** The history can hold 750 entries (cliphist's default), and the
+  menu is rebuilt on every open, so the list is made with bash builtins only
+  (rows split in memory under `set -f`, labels cleaned with `${var//…}`). A
+  `$(… | tr …)` per row cost 3.8 s for 750 entries on a one-core machine, and a
+  `while read <<< "$history"` loop alone reads the here-string byte by byte
+  (about 60 ms). Image entries get the decoded original as the icon — rofi
+  loads and scales it in a worker thread for visible rows only
+  (`rofi-icon-fetcher.c`), so a thumbnailer run per image was pure cost: the
+  cache is private (`umask 077`, `mktemp -d` under `$XDG_CACHE_HOME`) and
+  removed on exit, which is why nothing can be reused between opens — keep it
+  that way, a persistent thumbnail cache would outlive `cliphist wipe`. Only
+  the 48 newest images are decoded, in parallel, inside `IMAGE_BUDGET_MS`.
+  Rows are addressed by index, never by text. `bash tests/rofi-clipboard.sh`
+  counts new PIDs while a 750-entry menu is built (best of three runs) instead
+  of measuring time.
 - **App launcher: `scripts/rofi/rofi_drun.sh` is the only way to open
   `rofi -show drun`.** On Enter with no match rofi runs the typed text as a
   command and has no option to disable that in drun mode, so the script sets

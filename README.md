@@ -573,7 +573,9 @@ archenemy/
 │                                     #   waybar-dimmed.sh — every rice dims its off/muted states with ONE color (muted
 │                                     #   mic and volume, Bluetooth off, do-not-disturb on), never the accent;
 │                                     #   micmute.sh on a fake wpctl (muted/unmuted class, always exit 0).
-│                                     #   rofi-clipboard.sh — clipboard selection, deletion, clearing, previews and dependency errors on mocks.
+│                                     #   rofi-clipboard.sh — clipboard selection, deletion, clearing, previews and dependency errors on mocks;
+│                                     #   a 750-entry history: same rows in the same order, no process per entry (PID count,
+│                                     #   not time), previews only for the 48 newest images, hung decodes do not block the menu.
 │                                     #   keyboard-layouts.sh — [k] on a fake HOME/hyprctl/evdev.lst: 1–4 known
 │                                     #   codes, reload + read-back, switch N, the TUI menu driven via stdin.
 │                                     #   nix-paths.sh — no /usr/share (NixOS): evdev.lst from Nix profiles or
@@ -972,14 +974,36 @@ Nothing here is required: `mpd`, `mpc`, `ncmpcpp` (and `mpv`) live in `packages/
 
 `Super+C` opens `scripts/rofi/rofi_clipboard.sh` in the current rice's rofi theme
 (all seven non-beta rices). Select an entry to copy its full text or image, then
-paste with `Ctrl+V`. Esc closes the menu. Text previews occupy one line; image
-previews use the shared thumbnail library with a time budget and a private,
-temporary cache under `$XDG_CACHE_HOME` (default `~/.cache`), removed on exit.
+paste with `Ctrl+V`. Esc closes the menu. Text previews occupy one line. An image
+entry shows the image itself as its icon: the 48 newest images are decoded (in
+parallel, within a one-second budget) into a private, temporary cache under
+`$XDG_CACHE_HOME` (default `~/.cache`), removed on exit; rofi loads and scales
+them in the background, only for the rows on screen. Older images keep the
+`[[ binary data … ]]` label and can still be copied.
 `Delete entry` opens a second list to choose what to remove; `Clear history`
 asks for confirmation, with **No** selected by default. These actions remove
 saved history; they do not clear the current clipboard. The selected entry is decoded
 into a private temporary file before copying. A failed or empty decode leaves
 the current clipboard unchanged; temporary files are removed when the menu exits.
+
+The menu opens without a process per entry (since 2026-12-02; before that every
+entry cost a subshell and two `tr` processes, and every image a thumbnailer run,
+on every open, because the cache is private and temporary). Time from the start
+of the script to the start of rofi, measured with a fake `cliphist` on a one-core
+server (median of 7 runs; a laptop is faster, the ratio is what matters):
+
+| History | Before | After |
+|---|---|---|
+| 750 text entries (cliphist's default limit) | 3.76 s | 0.04 s |
+| 700 text entries + 50 screenshots | 6.93 s | 0.51 s |
+| 740 text entries + 10 screenshots | 4.63 s | 0.14 s |
+| 50 text entries | 0.25 s | 0.02 s |
+
+`tests/rofi-clipboard.sh` keeps it that way: it builds the menu from 750 entries
+and fails when the number of new processes grows with the number of entries. If
+the menu still feels slow, time the two parts on their own:
+`time cliphist list >/dev/null` and `time rofi -dmenu -no-custom </dev/null`
+(rofi's own start; it exits at once with no entries).
 
 The existing `wl-paste` watchers store text and images using `cliphist` (default
 750 entries in `~/.cache/cliphist/db`). Both `cliphist` and `wl-clipboard` are
