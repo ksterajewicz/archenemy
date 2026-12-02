@@ -547,7 +547,9 @@ Rules that follow directly from the table:
   a click must start in its own session (`setsid -f`): waybar 0.16.0
   `AModule::~AModule` sends SIGTERM to the process groups it started from
   clicks, so on reload or `Super+T` a panel started straight from `on-click`
-  dies with the bar. `profile-panel.sh` is also what the generated
+  dies with the bar (the older volume and Bluetooth left-clicks still do
+  that — `pavucontrol` and `bluetui` are started directly; not changed yet).
+  `profile-panel.sh` is also what the generated
   `XF86Launch1` bind calls; it leaves the single instance to
   rog-control-center (a second start tells the running one to show its
   window and exits 0), holds a lock only for the start-up window and notifies
