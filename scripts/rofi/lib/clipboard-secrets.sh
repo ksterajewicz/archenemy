@@ -61,7 +61,8 @@ _CLIP_RE_HOSTPORT='^[A-Za-z0-9.-]+:[0-9]{1,5}$'
 _CLIP_RE_COLOR='^#[0-9A-Fa-f]{3,8}$'
 _CLIP_RE_HEXADDR='^[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,}$'
 _CLIP_RE_HEXNUM='^0[xX][0-9A-Fa-f]+$'
-_CLIP_RE_SHELL='^\$(\{[A-Za-z_][A-Za-z0-9_]*[^A-Za-z0-9_]|\([^)]+\))'
+# Dolar w nawiasie kwadratowym: zapis „dolar + nawias” w apostrofach shellcheck bierze za rozwinięcie.
+_CLIP_RE_SHELL='^[$](\{[A-Za-z_][A-Za-z0-9_]*[^A-Za-z0-9_]|\([^)]+\))'
 _CLIP_RE_CALL='^[A-Za-z_][A-Za-z0-9_.]+\(.*\);?$'
 _CLIP_RE_KEYS='^(ctrl|control|shift|alt|altgr|super|meta|win|cmd|mod[1-5]|fn)(\+[a-z0-9_]+)+$'
 _CLIP_RE_MODE='^[0-9]{3,5}x[0-9]{3,5}(@[0-9.]+(Hz)?)?$'
@@ -105,7 +106,7 @@ clipboard_looks_secret() {
     [[ "$s" == \#* && "$s" =~ $_CLIP_RE_COLOR ]] && return 1
     [[ "$s" == *:*:* && "$s" =~ $_CLIP_RE_HEXADDR ]] && return 1
     [[ "$s" == 0[xX]* && "$s" =~ $_CLIP_RE_HEXNUM ]] && return 1
-    [[ "$s" == '$'[{\(]* && "$s" =~ $_CLIP_RE_SHELL ]] && return 1
+    [[ "$s" == \$* && "$s" =~ $_CLIP_RE_SHELL ]] && return 1
     [[ "$s" == *\(*\) || "$s" == *\(*\)\; ]] && [[ "$s" =~ $_CLIP_RE_CALL ]] && return 1
     [[ "$s" == *+* && "${s,,}" =~ $_CLIP_RE_KEYS ]] && return 1
     [[ "$s" == [0-9]*x[0-9]* && "$s" =~ $_CLIP_RE_MODE ]] && return 1
