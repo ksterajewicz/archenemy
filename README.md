@@ -1002,14 +1002,16 @@ The menu opens without a process per entry (since 2026-12-02; before that every
 entry cost a subshell and two `tr` processes, and every image a thumbnailer run,
 on every open, because the cache is private and temporary). Time from the start
 of the script to the start of rofi, measured with a fake `cliphist` on a one-core
-server (median of 7 runs; a laptop is faster, the ratio is what matters):
+server (median of 7 runs, both versions in the same session; a laptop is faster,
+the ratio is what matters). "After" is the current script, including the
+password check described below:
 
 | History | Before | After |
 |---|---|---|
-| 750 text entries (cliphist's default limit) | 3.76 s | 0.04 s |
-| 700 text entries + 50 screenshots | 6.93 s | 0.51 s |
-| 740 text entries + 10 screenshots | 4.63 s | 0.14 s |
-| 50 text entries | 0.25 s | 0.02 s |
+| 750 text entries (cliphist's default limit) | 4.28 s | 0.13 s |
+| 700 text entries + 50 screenshots | 7.64 s | 0.70 s |
+| 740 text entries + 10 screenshots | 5.32 s | 0.21 s |
+| 50 text entries | 0.36 s | 0.02 s |
 
 `tests/rofi-clipboard.sh` keeps it that way: it builds the menu from 750 entries
 and fails when the number of new processes grows with the number of entries. If
