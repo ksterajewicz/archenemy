@@ -560,7 +560,10 @@ echo "== [s] wszystkie skróty: bindy rice'a z prawdziwego hyprland.lua"
 # Menu skrótów czyta hyprland.lua aktywnego rice'a (jedna linia = jeden bind),
 # więc nowy bind rice'a ma się w nim pokazać bez dopisywania go gdziekolwiek.
 cp "$H/.config/hypr/hyprland.lua" "$T/hyprland.lua.fake"
-for rice in white-blue tron asia-n-rice dither-flux crt yin yang; do
+# Każdy rice z glob-a poza zamrożoną betą (nowy rice wchodzi sam, bez listy nazw).
+for rice_dir in "$REPO"/rices/*/; do
+    rice="$(basename "$rice_dir")"
+    [[ "$rice" == white-blue_beta ]] && continue
     cp "$REPO/rices/$rice/hypr/hyprland.lua" "$H/.config/hypr/hyprland.lua"
     out="$(tui 'sq')"
     check "[s] $rice: Super+SHIFT+T → timer-ctl.sh switch" '[[ "$out" =~ Super\+SHIFT\+T\ +~/archenemy/scripts/waybar/timer-ctl\.sh\ switch ]]'

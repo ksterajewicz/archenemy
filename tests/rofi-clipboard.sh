@@ -272,8 +272,9 @@ check 'missing heuristic library: no menu, no clipboard access' nothing_opened
 # (wl-clipboard 2.3.0+), a `cliphist store` taki wpis pomija (cliphist 0.5.0+).
 # Warunek po stronie archenemy: autostart woła `cliphist store` wprost z
 # wl-paste --watch, bez skryptu pośredniego, który zgubiłby tę zmienną.
-for rice in white-blue tron asia-n-rice dither-flux crt yin yang white-blue_beta; do
-    lua="$REPO/rices/$rice/hypr/hyprland.lua"
+# Każdy rice z glob-a, także beta (nowy rice wchodzi sam, bez listy nazw).
+for lua in "$REPO"/rices/*/hypr/hyprland.lua; do
+    rice="$(basename "$(dirname "$(dirname "$lua")")")"
     text_watch="$(grep -cF 'hl.exec_cmd("wl-paste --type text  --watch cliphist store")' "$lua")"
     image_watch="$(grep -cF 'hl.exec_cmd("wl-paste --type image --watch cliphist store")' "$lua")"
     all_store="$(grep -cF 'cliphist store' "$lua")"
