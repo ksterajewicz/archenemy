@@ -1039,8 +1039,10 @@ table of examples is `tests/clipboard-secrets.sh`):
   Google (`AIza…`), a JWT, or a PEM private key header;
 - or it is a single word without spaces, 8–64 characters long, with at least
   three of: lowercase letters, uppercase letters, digits, symbols — unless it
-  is a URL, an e-mail address, a path or file name, a date, `host:port` or a
-  `#rrggbb` colour.
+  is a URL, an e-mail address, a path or file name, a date, `host:port`, a
+  `#rrggbb` colour, a MAC or IPv6 address, a `0x…` number, a shell expansion
+  (`${NAME…}`, `$(…)`), a function call (`rgba(…)`), a key combination
+  (`Ctrl+Shift+V`) or a screen mode (`1920x1080@60`).
 
 The separators `.`, `-` and `_` do not count as symbols: otherwise branch,
 package and file names (`waybar-timer-2026-12-02`, `python3.12-venv`,

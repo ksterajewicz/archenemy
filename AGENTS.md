@@ -487,7 +487,9 @@ Rules that follow directly from the table:
   judges the one-line preview from `cliphist list` (no decode per entry): a
   known token prefix anywhere, or a single word of 8–64 characters with three
   of four character kinds that is not a URL, e-mail, path, file name, date,
-  `host:port` or colour; `.`, `-`, `_` are not symbols
+  `host:port`, colour or another fixed-shape notation from the library header
+  (MAC/IPv6, `0x…`, shell expansion, function call, key combination, screen
+  mode); `.`, `-`, `_` are not symbols
   (`CLIP_SECRET_WEAK_SYMBOLS`). A new exception or prefix needs a row in
   `tests/clipboard-secrets.sh` on both sides (hidden and shown). Test tokens
   are built at run time from fragments — a literal one trips
