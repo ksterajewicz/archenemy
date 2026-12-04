@@ -91,7 +91,9 @@ check "monitor_desc_usable odrzuca pusty/#/=" '! monitor_desc_usable "" && ! mon
 echo "== gen-workspaces.sh"
 generate_workspaces_monitors "$T/dec.lua" decades "eDP-2"$'\t'"desc:$DESC_EDP" "HDMI-A-1"$'\t'"desc:$DESC_HDMI" "DP-9"
 check "A: decades — panel 1-10 po desc:"     'grep -q "workspace = \"1\", monitor = \"desc:$DESC_EDP\", default = true" "$T/dec.lua"'
-check "A: decades — zewnętrzny 11-20 po desc:" 'grep -q "workspace = \"11\", monitor = \"desc:$DESC_HDMI\", default = true, default_name = \"1\"" "$T/dec.lua"'
+check "A: decades — zewnętrzny 11-20 po desc:" 'grep -q "workspace = \"11\", monitor = \"desc:$DESC_HDMI\", default = true })" "$T/dec.lua"'
+# Nazwy = unikalne ID (Waybar 0.16 myli duplikaty nazw) — tests/waybar-workspaces.sh.
+check "decades: bez default_name"             '! grep -q "default_name" "$T/dec.lua"'
 check "B: wpis bez TAB-a = nazwa (DP-9 → 21)" 'grep -q "workspace = \"21\", monitor = \"DP-9\"" "$T/dec.lua"'
 check "inwariant: 1 reguła = 1 linia (guard)" '[[ $(grep -c "^hl\.workspace_rule({ workspace = \"[0-9]*\", monitor = \"" "$T/dec.lua") -eq 30 ]]'
 generate_workspaces_monitors "$T/sh.lua" shared "eDP-2"$'\t'"desc:$DESC_EDP" "HDMI-A-1"$'\t'"desc:$DESC_HDMI"

@@ -19,7 +19,13 @@
 #   — nazwa złącza zmienia się po restarcie (2026-09-21).
 #
 #   shared:  10 globalnych workspace'ów; monitor k (L→P) = dom workspace'a k.
-#   decades: dekady 10N+i wyświetlane jako 1-10 (default_name). Panel wbudowany
+#   decades: dekady 10N+i wyświetlane na pasku jako 1-10. Bez default_name:
+#     nazwa workspace'u = jego unikalne ID, a etykietę (ID-1)%10+1 daje
+#     "format-icons" modułu hyprland/workspaces w każdym rices/*/waybar/
+#     config.jsonc (mapa do 10 dekad = ID 1-100). Powód (2026-12-04): przy
+#     nazwach-duplikatach Waybar 0.16 dopasowuje zdarzenie destroyworkspacev2
+#     >>2,2 z panelu po NAZWIE i zdejmuje ID 12 („2”) z paska drugiego
+#     monitora — test tests/waybar-workspaces.sh. Panel wbudowany
 #     (eDP/LVDS/DSI) MUSI dostać pierwszą dekadę niezależnie od numeracji — to
 #     jedyny monitor, który istnieje zawsze; gdyby 1-10 dostał zewnętrzny, sesja
 #     bez niego tworzyłaby sieroty (podwójna „1" na pasku). ORDER steruje wtedy
@@ -103,9 +109,10 @@ hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(mainMod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
 BINDS
         else
-            echo "-- decades: 10 workspaces per monitor; second and subsequent monitors display"
-            echo "-- 11-20 (21-30, ...) as 1-10 through default_name. The built-in panel always"
-            echo "-- keeps the first decade; external monitors follow left-to-right ORDER."
+            echo "-- decades: 10 workspaces per monitor; the bar labels 11-20 (21-30, ...) as 1-10"
+            echo "-- (format-icons in the rice's waybar config). Names stay the unique IDs: no"
+            echo "-- default_name. The built-in panel always keeps the first decade; external"
+            echo "-- monitors follow left-to-right ORDER."
             for mon in "${mons_lr[@]}"; do
                 is_internal_panel "$mon" && ordered+=("$mon")
             done
@@ -120,7 +127,6 @@ BINDS
                     ws=$((ws_base + i))
                     rule="hl.workspace_rule({ workspace = \"$ws\", monitor = $(lua_string "${selector_of[$mon]}")"
                     [[ $i -eq 1 ]] && rule+=", default = true"
-                    [[ $ws_base -gt 0 ]] && rule+=", default_name = \"$i\""
                     rule+=" })"
                     echo "$rule"
                 done

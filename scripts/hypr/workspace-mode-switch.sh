@@ -168,6 +168,6 @@ fi
 
 # ─── Podpowiedź: reload nie przenosi istniejących okien ───
 echo -e "  ${YELLOW}Note:${NC} open windows keep their current workspace numbers; for a clean"
-echo -e "        re-sort (esp. decade defaultName) relog or move windows manually."
+echo -e "        re-sort (esp. names of existing decade workspaces) relog or move windows manually."
 if (( RESULT == 0 )); then notify "Workspace mode → ${TARGET}"; else notify "Workspace mode → ${TARGET} saved, not confirmed — see Super+A → [w]"; fi
 exit "$RESULT"

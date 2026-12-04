@@ -399,7 +399,7 @@ check "plik .dat z odczytu Hyprlanda"          '[[ "$(get DP-2 MONITOR)" == DP-2
 check "rola i numer"                           '[[ "$(get DP-2 ROLE)" == other && "$(get DP-2 ORDER)" == 3 ]]'
 check "opis EDID jak w install.sh"             '[[ "$(get DP-2 DESCRIPTION)" == "Acme Wide 99" ]]'
 check "reguła monitora po opisie"              'grep -q "output = \"desc:Acme Wide 99\", mode = \"2560x1440@60\", position = \"3840x0\"" "$LUA"'
-check "dekada workspace-ów"                    'grep -q "workspace = \"21\", monitor = \"desc:Acme Wide 99\", default = true, default_name = \"1\"" "$WS"'
+check "dekada workspace-ów"                    'grep -q "workspace = \"21\", monitor = \"desc:Acme Wide 99\", default = true })" "$WS"'
 check "istniejące monitory bez zmian numeru"   '[[ "$(get eDP-2 ORDER)" == 1 && "$(get HDMI-A-1 ORDER)" == 2 ]]'
 check "potem już nie jest nowy"                '[[ "$(summary)" == "3 screens" ]]'
 check "tapety i workspace-y nadążają"          'grep -qx "wallpaper --restore" "$T/after" && grep -qx "guard --rehome" "$T/after"'

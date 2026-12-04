@@ -694,6 +694,11 @@ Rules that follow directly from the table:
   `gen-workspaces.sh`, binds in the generated `workspaces-monitors.conf`,
   orphan guard `scripts/hypr/workspace-orphan-guard.sh`, waybar's
   `hyprland/workspaces` module} requires checking the other three.
+  In `decades` the workspace names are the unique IDs (no `default_name`):
+  every rice's `hyprland/workspaces` shows `{icon}`, with `format-icons`
+  mapping each ID 1–100 to (ID − 1) % 10 + 1. Duplicate names ("2" for
+  IDs 2 and 12) made Waybar 0.16 remove the other monitor's button on
+  `destroyworkspacev2>>2,2` — `tests/waybar-workspaces.sh` (2026-12-04).
 - **The hyprlock background and the wallpaper (`hyprpaper.conf`) are the
   machine layer**, even though they look like rice config — both are
   generated files, sourced (`source = `) from each rice's

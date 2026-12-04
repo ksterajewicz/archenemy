@@ -7,7 +7,7 @@
 #   Problem: po odpięciu monitora Hyprland przenosi jego
 #   workspace'y (11-20, 21-30, ...) na pozostały ekran — pasek
 #   pokazuje wtedy dwa workspace'y "1" (id 1 oraz id 11
-#   z defaultName:1), a okna "znikają": lądują poza zasięgiem
+#   z etykietą 1 z format-icons paska), a okna "znikają": lądują poza zasięgiem
 #   Super+1..0 (bindy r~N sięgają tylko dekady swojego monitora).
 #
 #   Sierota powstaje też bez odpinania: scroll/klik/przeniesienie
