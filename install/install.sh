@@ -2158,6 +2158,75 @@ fi
         ;;
 esac
 
+# >>> 10-otd: usługa OpenTabletDriver (wycinek dla tests/install-otd.sh) >>>
+# OpenTabletDriver (opcjonalny, lista additional-packages-aur.txt, README
+# „Drawing tablet”). Pakiet z AUR kładzie /usr/lib/modprobe.d/99-opentabletdriver.conf
+# (czarna lista wacom i hid_uclogic) i jednostkę użytkownika
+# opentabletdriver.service, ale jej nie włącza (notes.install tylko radzi) —
+# bez niej tablet nie rusza kursorem (laptop właściciela, 2026-12-06). Guard:
+# OTD jest zainstalowany (wybrany z listy w [5b] teraz albo w poprzednim biegu);
+# bez otd-daemon ten krok nic nie robi i o nic nie pyta. Jednostka ma
+# WantedBy=graphical-session.target, a Hyprland startuje hyprland-session.target
+# (BindsTo=graphical-session.target, src/Compositor.cpp v0.57.1), więc jedno
+# `enable --now` działa też w kolejnych sesjach. Moduł jądra załadowany przed
+# instalacją (tablet podłączony) czarna lista wyłączy dopiero po restarcie —
+# wtedy ostrzeżenie, bez rmmod. Haki testowe tylko przy ARCHENEMY_TEST=1:
+# ARCHENEMY_OTD_INSTALLED (0/1; domyślnie 0, żeby host z prawdziwym OTD nie
+# zmieniał scenariuszy innych testów) i ARCHENEMY_SYSMODULE_DIR (atrapa /sys/module).
+OTD_INSTALLED=0
+command -v otd-daemon >/dev/null 2>&1 && OTD_INSTALLED=1
+OTD_SYSMOD_DIR=/sys/module
+if [[ "${ARCHENEMY_TEST:-}" == 1 ]]; then
+    OTD_INSTALLED="${ARCHENEMY_OTD_INSTALLED:-0}"
+    OTD_SYSMOD_DIR="${ARCHENEMY_SYSMODULE_DIR:-/nonexistent-sysmodule}"
+fi
+# otd_kernel_check — sterownik jądra (wacom/hid_uclogic) nadal w pamięci =
+# OTD i jądro czytają tablet naraz; czarna lista zadziała po restarcie.
+otd_kernel_check() {
+    local m loaded=()
+    for m in hid_uclogic wacom; do [[ -d "$OTD_SYSMOD_DIR/$m" ]] && loaded+=("$m"); done
+    ((${#loaded[@]})) || return 0
+    echo -e "  ${YELLOW}⚠ Kernel tablet driver still loaded (${loaded[*]}) — OpenTabletDriver blocks it from the next boot on.${NC}"
+    echo -e "    Reboot (or unplug the tablet and run: sudo rmmod ${loaded[*]}) before testing the pen."
+    SUMMARY_SKIPPED+=("OpenTabletDriver: kernel driver ${loaded[*]} still loaded — reboot before testing the tablet (or: sudo rmmod ${loaded[*]})")
+}
+if [[ "$OTD_INSTALLED" == 1 ]]; then
+    if svc_check --user opentabletdriver.service; OTD_SVC=$?; [[ $OTD_SVC -ne 2 ]]; then
+        if [[ $OTD_SVC -eq 0 ]]; then
+            echo -e "  ${GREEN}✓ OpenTabletDriver user service already enabled and running${NC}"
+            otd_kernel_check
+        else
+            svc_dead "OpenTabletDriver user service" "systemctl --user status opentabletdriver; journalctl --user -u opentabletdriver"
+        fi
+    elif [[ "$PLATFORM" == nixos ]]; then
+        # Moduł NixOS robi wszystko naraz: reguły udev, czarną listę modułów i usługę.
+        manual_step "OpenTabletDriver user service" "set hardware.opentabletdriver.enable = true; (udev rules, kernel module blacklist, user service), then nixos-rebuild switch" summary
+    elif [[ "$PLATFORM" != arch ]]; then
+        manual_step "OpenTabletDriver user service" "systemctl --user enable --now opentabletdriver.service (the tablet does not work without it)" summary
+    else
+        echo "  OpenTabletDriver is installed. It blocks the kernel tablet drivers, so the pen"
+        echo "  moves the cursor only while its user service (otd-daemon) runs."
+        read -rp "  Enable the OpenTabletDriver user service now (systemctl --user enable --now opentabletdriver.service)? [y/N]: " ans
+        if [[ "$ans" =~ ^[Yy]$ ]]; then
+            if ! systemctl --user enable --now opentabletdriver.service; then
+                echo -e "  ${RED}✗ systemctl --user enable --now opentabletdriver.service failed — check: journalctl --user -u opentabletdriver${NC}"
+                SUMMARY_SKIPPED+=("OpenTabletDriver user service (enable failed — see journalctl --user -u opentabletdriver)")
+            elif svc_check --user opentabletdriver.service; then
+                echo -e "  ${GREEN}✓ opentabletdriver.service (user) enabled${NC}"
+                SUMMARY_DONE+=("OpenTabletDriver user service enabled (starts with every Hyprland session)")
+                otd_kernel_check
+            else
+                # Kod 0 bez efektu (D7): nie enabled albo nie działa po starcie.
+                echo -e "  ${RED}✗ opentabletdriver.service (user) is not enabled and running after systemctl --user enable --now — check: systemctl --user status opentabletdriver; journalctl --user -u opentabletdriver${NC}"
+                SUMMARY_SKIPPED+=("OpenTabletDriver user service (not running after enable — check: systemctl --user status opentabletdriver; journalctl --user -u opentabletdriver)")
+            fi
+        else
+            SUMMARY_SKIPPED+=("OpenTabletDriver user service not enabled (your choice; the tablet does not work without it): systemctl --user enable --now opentabletdriver.service")
+        fi
+    fi
+fi
+# <<< 10-otd: usługa OpenTabletDriver <<<
+
 # Audio: pavucontrol i moduł głośności waybara mówią po PulseAudio — serwer
 # dostarcza pipewire-pulse (socket użytkownika, na Archu włączany presetem).
 # D7: ✓ dopiero po odczycie active I enabled; działający, ale niewłączony
