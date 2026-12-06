@@ -125,7 +125,15 @@ Rules that follow directly from the table:
   (`tests/zsh-rice-look.sh`). No rice (beta included) may have a folder
   named after a user-owned `~/.config` path: `zsh/` would move a
   `ZDOTDIR=~/.config/zsh` to `.bak` on `Super+T` (2026-11-24, R3;
-  `tests/rice-completeness.sh` checks `zsh/`).
+  `tests/rice-completeness.sh` checks `zsh/`). The same goes for `xournalpp/`
+  (2026-12-06, XP1): `~/.config/xournalpp` is Xournal++'s state, rewritten on
+  exit, so a rice ships only `archenemy-xournalpp/` (`palette.gpl`,
+  `look.conf`) and `scripts/xournalpp/rice-look.sh` (called by
+  `lib/switch-rice.sh`) merges just the look keys into `settings.xml`; it
+  changes nothing while `xournalpp` runs (exit 3). The palette has no empty
+  lines (Xournal++ 1.3.8 reads `line.front()` first) and one colour per
+  `COLOR(n)` in `config/xournalpp/toolbar.ini`; every colour must appear in the
+  rice's other files (`tests/rice-completeness.sh`, `tests/xournalpp-look.sh`).
 - **fastfetch follows the system logo on every rice** (owner, 2026-11-22;
   before that, 2026-11-18: always the detected distribution's logo):
   `"logo": { "type": "auto", "source": "~/archenemy/data/fastfetch-logo.txt",
