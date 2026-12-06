@@ -1337,7 +1337,7 @@ Each rice uses the same tablet output setting. To choose a screen on this machin
 
 1. Run `hyprctl monitors` to identify the screen. Copy its `DESCRIPTION=` value from the corresponding `~/archenemy/data/monitors/*.dat` file. Use a description that uniquely identifies the screen.
 2. Save `desc:<description>` as the first line of `~/archenemy/data/tablet-output.dat`, replacing `<description>` with the copied value.
-3. Run `hyprctl reload` and `hyprctl configerrors`. Run `hyprctl getoption input:tablet:output` to see the connector that Hyprland uses now.
+3. Run `hyprctl reload` and `hyprctl configerrors`. Run `hyprctl getoption input.tablet.output` to see the connector that Hyprland uses now.
 
 This setting applies to tablets Hyprland sees as absolute tablet devices. The choice stays local to the machine and follows the monitor across connector renames. If the screen is unplugged or its description matches multiple active outputs, the tablet maps to the full desktop until a single match is available again. Clear the file and reload to restore Hyprland's default mapping. The session-start machine-layer check reports an invalid or unavailable selection with instructions.
 
