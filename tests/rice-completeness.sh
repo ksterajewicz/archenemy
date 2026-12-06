@@ -20,7 +20,16 @@
 #       w nvim/lua/config/colorscheme.lua i w archenemy-zsh/colors.zsh;
 #     - żaden rice (także beta) nie ma folderu zsh/: Super+T linkuje folder
 #       do ~/.config/<nazwa>, a ~/.config/zsh bywa ZDOTDIR-em użytkownika
-#       (R3 2026-11-24: Super+T odkładał go do .bak i powłoka „znikała”).
+#       (R3 2026-11-24: Super+T odkładał go do .bak i powłoka „znikała”);
+#     - Xournal++ (XP1 2026-12-06): archenemy-xournalpp/palette.gpl i look.conf
+#       w formacie, który czyta Xournal++ 1.3.8 (paleta GIMP bez pustych linii,
+#       dokładnie tyle kolorów, ile przycisków COLOR(n) ma pasek
+#       config/xournalpp/toolbar.ini), każdy kolor występuje w innym pliku
+#       wyglądu TEGO rice'a, pisaki mają kontrast ≥ 3:1 względem papieru,
+#       kratka jest widoczna, ale subtelna (1,2–3:1), wariant dark/light
+#       zgodny z jasnością papieru; kontrola negatywna na kopiach w pamięci;
+#     - żaden rice (także beta) nie ma folderu xournalpp/: Super+T zlinkowałby
+#       stan programu (~/.config/xournalpp, który Xournal++ przepisuje) do repo.
 #   Jedno źródło listy: REQUIRED_FILES + REQUIRED_LINKS niżej, zgodne
 #   z rice'ami referencyjnymi white-blue i tron (test pilnuje, że ich
 #   katalogi najwyższego poziomu są dokładnie te z listy — nowy program
@@ -74,6 +83,8 @@ REQUIRED_FILES=(
     waybar/style.css
     archenemy-zsh/colors.zsh
     archenemy-zsh/starship.toml
+    archenemy-xournalpp/palette.gpl
+    archenemy-xournalpp/look.conf
     flux-wall.conf
     system-theme.conf
     preview.png
@@ -171,6 +182,168 @@ for dir in "$RICES"/*/; do
         else fail "$rice: $rel nie zawiera tła rice'a $bg (paleta z innego rice'a albo brak pliku)"; fi
     done
 done
+
+# ~/.config/xournalpp to stan programu, który Xournal++ przepisuje przy
+# wyjściu — rice dostarcza tylko archenemy-xournalpp/ (XP1, 2026-12-06).
+echo "── folder xournalpp/ w rice'ach (stan programu nie może iść do repo)"
+xpp_dirs="$(find "$RICES" -mindepth 2 -maxdepth 2 -name xournalpp -printf '%P ' 2>/dev/null)"
+if [[ -z "$xpp_dirs" ]]; then ok "żaden rice nie ma folderu xournalpp/ (wygląd: archenemy-xournalpp/)"
+else fail "folder xournalpp/ podlinkowałby stan Xournal++ do repo: $xpp_dirs"; fi
+
+# Wygląd Xournal++ (XP1): format, pochodzenie kolorów z TEGO rice'a, kontrast,
+# wariant; kontrola negatywna na kopiach w pamięci.
+echo "── Xournal++: paleta i wygląd z palety rice'a"
+xpp_out=$(python3 - "$REPO" "${EXCEPTIONS[*]}" <<'PY'
+import os, re, sys
+repo, beta = sys.argv[1], sys.argv[2].split()
+HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+toolbar = open(f"{repo}/config/xournalpp/toolbar.ini", encoding="utf-8").read()
+n_buttons = len(set(re.findall(r"COLOR\((\d+)\)", toolbar)))
+
+def lum(h):
+    c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+def contrast(a, b):
+    la, lb = sorted([lum(a), lum(b)], reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+def parse_palette(text):
+    """Reguły parsera Xournal++ 1.3.8 (ColorPalette.cpp): 1. linia „GIMP Palette”,
+    potem komentarz „#…”, nagłówek „Klucz: wartość” albo „R G B nazwa” (0–255);
+    pustej linii nie ma (parser czyta line.front() przed sprawdzeniem pustej)."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    if not lines or lines[0].strip() != "GIMP Palette":
+        return None, "1. linia to nie „GIMP Palette”"
+    colors = []
+    for n, ln in enumerate(lines[1:], 2):
+        if ln == "":
+            return None, f"pusta linia {n}"
+        if ln.startswith("#"):
+            continue
+        m = re.match(r"^\s*(\d+)\s+(\d+)\s+(\d+)\s+\S", ln)
+        if m:
+            rgb = [int(x) for x in m.groups()]
+            if max(rgb) > 255:
+                return None, f"linia {n}: wartość > 255"
+            colors.append("%02X%02X%02X" % tuple(rgb))
+            continue
+        if re.match(r"^[A-Za-z]+:\s*\S", ln):
+            continue
+        return None, f"linia {n} nieczytelna dla Xournal++"
+    return colors, ""
+
+def parse_look(text):
+    look = {}
+    for ln in text.splitlines():
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        k, sep, v = ln.partition("=")
+        if not sep or k in look:
+            return None, f"zła albo powtórzona linia: {ln}"
+        look[k] = v
+    if set(look) != {"THEME", "PAPER", "GRID", "WORKSPACE", "ACCENT"}:
+        return None, f"klucze {sorted(look)} ≠ THEME PAPER GRID WORKSPACE ACCENT"
+    if look["THEME"] not in ("dark", "light"):
+        return None, "THEME ≠ dark|light"
+    for k in ("PAPER", "GRID", "WORKSPACE", "ACCENT"):
+        if not HEX.match(look[k]):
+            return None, f"{k} ≠ #RRGGBB"
+        look[k] = look[k][1:].upper()
+    return look, ""
+
+def rice_text(rice):
+    """Teksty innych plików wyglądu rice'a (bez archenemy-xournalpp i obrazów)."""
+    out = []
+    base = f"{repo}/rices/{rice}"
+    for root, dirs, files in os.walk(base, followlinks=True):
+        dirs[:] = [d for d in dirs if d != "archenemy-xournalpp"]
+        for f in files:
+            if f.endswith((".png", ".jpg", ".svg")):
+                continue
+            try:
+                out.append(open(os.path.join(root, f), encoding="utf-8").read().upper())
+            except (OSError, UnicodeDecodeError):
+                pass
+    return "\n".join(out)
+
+def problems(palette_text, look_text, corpus):
+    colors, err = parse_palette(palette_text)
+    if colors is None:
+        return [f"palette.gpl: {err}"]
+    look, err = parse_look(look_text)
+    if look is None:
+        return [f"look.conf: {err}"]
+    bad = []
+    if len(colors) != n_buttons:
+        bad.append(f"palette.gpl ma {len(colors)} kolorów, pasek {n_buttons} przycisków COLOR(n)")
+    if len(set(colors)) != len(colors):
+        bad.append("powtórzony kolor pisaka")
+    for c in colors + [look[k] for k in ("PAPER", "GRID", "WORKSPACE", "ACCENT")]:
+        if c not in corpus:
+            bad.append(f"#{c} nie występuje w innych plikach wyglądu tego rice'a")
+    paper = look["PAPER"]
+    low = [f"#{c} {contrast(c, paper):.1f}" for c in colors if contrast(c, paper) < 3.0]
+    if low:
+        bad.append("pisaki z kontrastem < 3:1 do papieru #" + paper + ": " + ", ".join(low))
+    g = contrast(look["GRID"], paper)
+    if not 1.2 <= g <= 3.0:
+        bad.append(f"kratka #{look['GRID']} ma kontrast {g:.2f} do papieru (ma być 1,2–3)")
+    if look["WORKSPACE"] == paper:
+        bad.append("WORKSPACE = PAPER (strona nie odcina się od tła)")
+    want = "dark" if lum(paper) < 0.18 else "light"
+    if look["THEME"] != want:
+        bad.append(f"THEME={look['THEME']}, a papier #{paper} jest {'ciemny' if want == 'dark' else 'jasny'}")
+    return bad
+
+rices = sorted(d for d in os.listdir(f"{repo}/rices")
+               if d not in beta and os.path.isdir(f"{repo}/rices/{d}"))
+for rice in rices:
+    d = f"{repo}/rices/{rice}/archenemy-xournalpp"
+    try:
+        pal = open(f"{d}/palette.gpl", encoding="utf-8").read()
+        lk = open(f"{d}/look.conf", encoding="utf-8").read()
+    except OSError as e:
+        print(f"FAIL {rice}: Xournal++: {e.strerror}: {e.filename}")
+        continue
+    bad = problems(pal, lk, rice_text(rice))
+    print(("ok" if not bad else "FAIL") + f" {rice}: Xournal++ — {n_buttons} pisaków z palety rice'a, kontrast, kratka, wariant"
+          + ("" if not bad else ": " + "; ".join(bad)))
+
+# Kontrola negatywna na kopiach pierwszego rice'a w pamięci.
+base = rices[0]
+d = f"{repo}/rices/{base}/archenemy-xournalpp"
+pal = open(f"{d}/palette.gpl", encoding="utf-8").read()
+lk = open(f"{d}/look.conf", encoding="utf-8").read()
+corpus = rice_text(base)
+look0, _ = parse_look(lk)
+paper = look0["PAPER"]
+ink = parse_palette(pal)[0][0]
+ink_line = "%3d %3d %3d" % tuple(int(ink[i:i + 2], 16) for i in (0, 2, 4))
+paper_line = "%3d %3d %3d" % tuple(int(paper[i:i + 2], 16) for i in (0, 2, 4))
+mutants = [
+    (pal.replace("\n", "\n\n", 1), lk),                                   # pusta linia
+    (pal.replace(ink_line, paper_line, 1), lk),                          # pisak = papier
+    (pal.replace(ink_line, "  1   2   3", 1), lk),                       # kolor spoza rice'a
+    (pal.replace("GIMP Palette", "Palette", 1), lk),                     # zły nagłówek
+    (pal, lk.replace("THEME=dark", "THEME=x").replace("THEME=light", "THEME=dark").replace("THEME=x", "THEME=light")),
+    (pal, lk.replace(f"GRID=#{look0['GRID']}", f"GRID=#{paper}")),       # niewidoczna kratka
+]
+caught = [bool(problems(p, l, corpus)) for p, l in mutants]
+clean = not problems(pal, lk, corpus)
+print(("ok" if all(caught) and clean else "FAIL")
+      + f" kontrola negatywna Xournal++ ({base}): pusta linia, pisak = papier, kolor spoza rice'a, zły nagłówek, odwrócony wariant, niewidoczna kratka = ✗ ({sum(caught)}/{len(caught)})")
+PY
+) || xpp_out="FAIL sprawdzenie wyglądu Xournal++ nie wykonało się (python3)"
+while IFS= read -r line; do
+    case "$line" in
+        ok\ *) ok "${line#ok }" ;;
+        *) fail "${line#FAIL }" ;;
+    esac
+done <<< "$xpp_out"
 
 # Standard kliknięć paska (decyzja właściciela 2026-12-02): PPM przełącza albo
 # wycisza, LPM otwiera panel modułu; moduł bez panelu (DND) nie ma LPM. Timer
