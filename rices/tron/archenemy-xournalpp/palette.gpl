@@ -1,0 +1,17 @@
+GIMP Palette
+Name: archenemy tron
+#
+# archenemy · rice tron · Xournal++ — kolory pisaków (paleta tego rice'a: near-black navy, neonowy cyjan jako akcent (Tron: Legacy)).
+# Kolejność stała we wszystkich rice'ach = przyciski COLOR(0)…COLOR(7) paska „archenemy”
+# (config/xournalpp/toolbar.ini): atrament, akcent, szary, czerwony, zielony, niebieski,
+# ciepły, fiolet. Każdy kolor ma kontrast ≥ 3:1 względem papieru #020A0F, wszystkie
+# występują w innych plikach wyglądu tego rice'a (pilnuje tests/rice-completeness.sh).
+# Bez pustych linii: parser Xournal++ 1.3.8 czyta line.front() przed sprawdzeniem pustej.
+207 238 247 Ink
+  0 229 255 Accent
+ 74 122 138 Gray
+255  82  82 Red
+  0 230 118 Green
+ 64 196 255 Blue
+255 180  84 Warm
+179 136 255 Violet

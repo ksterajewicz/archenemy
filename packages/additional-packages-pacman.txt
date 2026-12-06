@@ -41,7 +41,9 @@ starship
 # libratbag: ratbagctl — prawdziwe DPI i częstotliwość raportowania myszy w Super+A → [m]
 # (zapis w pamięci myszy, tylko wspierane modele); bez niego DPI jest emulowane szybkością
 libratbag
-# xournalpp: notatki odręczne i adnotacje PDF (tablet, rysik) — repo extra
+# xournalpp: notatki odręczne i adnotacje PDF (tablet, rysik) — repo extra; wygląd per
+# rice (paleta pisaków, papier w kratkę, pasek „archenemy”) z rices/*/archenemy-xournalpp/,
+# scalany przy Super+T przez scripts/xournalpp/rice-look.sh (stan programu zostaje u użytkownika)
 xournalpp
 # hyprpicker: próbnik kolorów pod Wayland — żaden skrypt ani bind go nie woła
 # (przeniesiony z requirements 2026-09-25), narzędzie do ręcznego użycia

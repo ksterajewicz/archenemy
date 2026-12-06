@@ -165,6 +165,22 @@ done
 
 echo "$RICE_NAME" > "$CURRENT_RICE"
 
+# ─── XOURNAL++ (XP1, 2026-12-06) ──────────────────────────────────────────────
+# Folder rices/<rice>/archenemy-xournalpp podlinkowała pętla wyżej; ~/.config/
+# xournalpp to stan programu i nie jest linkowany — skrypt scala z nim tylko
+# klucze wyglądu. Bez xournalpp albo rice'a z wyglądem Xournal++ nic nie robi
+# (kod 0). Kod 3 = program otwarty (nic nie zmienione), 1 = błąd. Także
+# w trybie „tylko linki” (install.sh [9]) — tam tylko komunikat na stdout.
+XOURNALPP_LOOK="$ARCHENEMY_DIR/scripts/xournalpp/rice-look.sh"
+if [[ -f "$XOURNALPP_LOOK" ]]; then
+    XOURNALPP_MSG="$(bash "$XOURNALPP_LOOK" 9>&- 2>&1)"
+    XOURNALPP_RC=$?
+    if (( XOURNALPP_RC != 0 )); then
+        echo "$XOURNALPP_MSG"
+        [[ "${SWITCH_RICE_LINK_ONLY:-0}" == 1 ]] || notify-send -a archenemy "archenemy" "$XOURNALPP_MSG"
+    fi
+fi
+
 # Tryb „tylko linki" (install.sh [9]): symlinki + .current_rice i koniec —
 # bez tapety, flux-wall, hyprctl reload, restartu waybara/swayosd i
 # powiadomień. Instalator sam ogłasza wynik, a restart paska w środku

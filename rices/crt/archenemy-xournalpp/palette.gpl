@@ -1,0 +1,17 @@
+GIMP Palette
+Name: archenemy crt
+#
+# archenemy · rice crt · Xournal++ — kolory pisaków (paleta tego rice'a: ekran kineskopu: granat, fosforowy cyjan, bursztyn).
+# Kolejność stała we wszystkich rice'ach = przyciski COLOR(0)…COLOR(7) paska „archenemy”
+# (config/xournalpp/toolbar.ini): atrament, akcent, szary, czerwony, zielony, niebieski,
+# ciepły, fiolet. Każdy kolor ma kontrast ≥ 3:1 względem papieru #031533, wszystkie
+# występują w innych plikach wyglądu tego rice'a (pilnuje tests/rice-completeness.sh).
+# Bez pustych linii: parser Xournal++ 1.3.8 czyta line.front() przed sprawdzeniem pustej.
+214 246 248 Ink
+ 54 210 216 Accent
+111 143 179 Gray
+224  98 126 Red
+ 79 207 160 Green
+ 86 149 214 Blue
+255 176   0 Warm
+167 139 250 Violet
