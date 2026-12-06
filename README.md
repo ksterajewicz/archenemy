@@ -67,7 +67,7 @@ Installer prompts, status messages, summaries and descriptions emitted directly 
 |---|---|---|
 | **Rice** (looks) | `rices/<name>/` — folders symlinked into `~/.config` | ✅ |
 | **Shared** (shortcuts, media keys, shell defaults, music config) | Tracked `config/hypr/*.lua`, `config/shell/zsh-defaults.zsh`, `config/shell/rice-look.zsh` and shell catalogs, `config/mpd/mpd.conf` | ✅ |
-| **Machine** (monitors, GPU, hardware keys, tablet output) | `config/hypr/monitorshyprl.lua`, `workspaces-monitors.lua`, `hardware-keys.lua`, `gpu-env.lua`, `hyprpaper.conf`, `hyprlock-background-<rice>.conf` and `config/mpd/output.conf` are generated locally. Save your tablet output in `data/tablet-output.dat`. | ❌ |
+| **Machine** (monitors, GPU, hardware keys, tablet output) | `config/hypr/monitorshyprl.lua`, `workspaces-monitors.lua`, `hardware-keys.lua`, `gpu-env.lua`, `hyprpaper.conf`, `hyprlock-background-<rice>.conf` and `config/mpd/output.conf` are generated locally. An optional tablet screen choice lives in `data/tablet-output.dat`. | ❌ |
 | **Personal** (your autostart, your app shortcuts, mouse sensitivity, keyboard layouts, your shell aliases, zsh vi key, plugins and CLI choices; your font choice lives outside the checkout in `~/.config/archenemy/fonts/`, see "Fonts") | `config/hypr/autostartpersonalisation.lua`, `config/hypr/autostart-apps.lua`, `config/hypr/appbinds.lua`, `config/hypr/mouse.lua`, `config/hypr/keyboard-layouts.lua`, `config/shell/shellrc`, `config/shell/keys.zsh`, `config/shell/plugins.zsh`, `config/shell/cli-tools.bash`, `config/shell/cli-tools.zsh`, `config/mpd/local.conf` | ❌ |
 
 Generated settings and saved choices in `data/` stay outside git. Back up those files separately from the tracked rice and shared layers.
@@ -181,7 +181,7 @@ archenemy/
 │                                     #   the closed-apps history daemon behind Super+Tab; the new-monitor
 │                                     #   notification, monitor-settings.sh notify).
 │       ├── keyboard.lua              # Media keys (shared).
-│       ├── tablet.lua                # Maps tablets to the monitor selected in data/tablet-output.dat.
+│       ├── tablet.lua                # Maps tablets to the first external monitor or the one selected in data/tablet-output.dat.
 │       ├── gpu_wayland_scaling.lua   # Universal Wayland variables (shared).
 │       └── custom_window_rules.lua   # Window rules (shared).
 │       │   # (*.conf.bak files sit alongside these — old hyprlang versions, to be
@@ -1333,15 +1333,17 @@ You can switch the mode **live** in the TUI under `Super + A` → `[w] workspace
 
 ### Drawing tablet
 
-Each rice uses the same tablet output setting. To choose a screen on this machine:
+Each rice uses the same tablet output setting. By default the tablet maps to the first connected external monitor, i.e. the non-`eDP-*`/`LVDS-*`/`DSI-*` output with the lowest Hyprland monitor ID. Without an external monitor it maps to the built-in screen. The mapping is recalculated when a monitor is plugged in or unplugged, so a new connector name such as `HDMI-A-4` needs no change.
+
+To pin the tablet to a specific screen on this machine instead:
 
 1. Run `hyprctl monitors` to identify the screen. Copy its `DESCRIPTION=` value from the corresponding `~/archenemy/data/monitors/*.dat` file. Use a description that uniquely identifies the screen.
 2. Save `desc:<description>` as the first line of `~/archenemy/data/tablet-output.dat`, replacing `<description>` with the copied value.
 3. Run `hyprctl reload` and `hyprctl configerrors`. Run `hyprctl getoption input.tablet.output` to see the connector that Hyprland uses now.
 
-This setting applies to tablets Hyprland sees as absolute tablet devices. The choice stays local to the machine and follows the monitor across connector renames. If the screen is unplugged or its description matches multiple active outputs, the tablet maps to the full desktop until a single match is available again. Clear the file and reload to restore Hyprland's default mapping. The session-start machine-layer check reports an invalid or unavailable selection with instructions.
+This setting applies to tablets Hyprland sees as absolute tablet devices. The choice stays local to the machine, takes precedence over the default and follows the monitor across connector renames. If the selected screen is unplugged, its description matches multiple active outputs or the file is invalid, the default rule applies until a single match is available again. Clear or delete the file and reload to go back to the default. The session-start machine-layer check reports an invalid or unavailable selection with instructions; a missing or empty file is not an error.
 
-For OpenTabletDriver on Wayland, use **Artist Mode** and check `hyprctl devices` for its virtual tablet. In `otd-gui`, set **Display Area** to the full desktop and apply the settings so Hyprland handles the screen mapping. With two monitors connected, test the pen at all four corners, after switching rice and after unplugging and reconnecting the target screen. [OpenTabletDriver Linux FAQ](https://opentabletdriver.net/Wiki/FAQ/Linux)
+For OpenTabletDriver on Wayland, use **Artist Mode** and check `hyprctl devices` for its virtual tablet. In `otd-gui`, set **Display Area** to the full desktop and click **Apply** so that only Hyprland picks the screen. For the desktop `eDP-1 2560x1600 at 0x0` (scale 1.33) plus `HDMI-A-3 1920x1080 at 1925x123` that is width 3845, height 1203, centre 1922.5/601.5. Do not keep a manual OTD area for one monitor while Hyprland maps the tablet: the two mappings stack. The OTD virtual tablet reports positions across the whole desktop, and Hyprland scales the full range of that device onto the chosen monitor. An OTD area covering only the HDMI screen therefore moves the pen over just its right half. With two monitors connected, test the pen at all four corners, after switching rice and after unplugging and reconnecting the target screen. [OpenTabletDriver Linux FAQ](https://opentabletdriver.net/Wiki/FAQ/Linux) · [OTD virtual tablet range](https://github.com/OpenTabletDriver/OpenTabletDriver/blob/45b5a86d6d4f5f39f32ce8515678bcb6003eef7a/OpenTabletDriver.Desktop/Interop/Input/Absolute/EvdevVirtualTablet.cs) · [Hyprland 0.57.1 tablet mapping](https://github.com/hyprwm/Hyprland/blob/v0.57.1/src/pointer/PointerManager.cpp)
 
 ### Screenshots
 

@@ -19,8 +19,9 @@ local function is_internal(monitor)
     return connector == "eDP" or connector == "LVDS" or connector == "DSI"
 end
 
--- „Pierwszy” = najniższe `id` monitora. Kolejność z hl.get_monitors() to kolejność
--- dodania, a Hyprland przydziela zwolnione ID ponownie, więc sama lista nie jest stała.
+-- „Pierwszy” = najniższe `id` monitora. hl.get_monitors() zwraca ekrany w kolejności
+-- podłączenia (po przepięciu ekran trafia na koniec), a Hyprland 0.57 daje złączu jego
+-- poprzednie `id` albo najniższe wolne, więc wybór nie zależy od historii przepięć.
 local function first_monitor(monitors, internal)
     local best
     for _, monitor in ipairs(monitors) do
