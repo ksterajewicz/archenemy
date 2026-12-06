@@ -1331,6 +1331,18 @@ You can switch the mode **live** in the TUI under `Super + A` → `[w] workspace
 | `Super + left-click` | Move window |
 | `Super + right-click` | Resize window |
 
+### Drawing tablet
+
+Each rice uses the same tablet output setting. To choose a screen on this machine:
+
+1. Run `hyprctl monitors` to identify the screen. Copy its `DESCRIPTION=` value from the corresponding `~/archenemy/data/monitors/*.dat` file. Use a description that uniquely identifies the screen.
+2. Save `desc:<description>` as the first line of `~/archenemy/data/tablet-output.dat`, replacing `<description>` with the copied value.
+3. Run `hyprctl reload` and `hyprctl configerrors`. Run `hyprctl getoption input:tablet:output` to see the connector that Hyprland uses now.
+
+This setting applies to tablets Hyprland sees as absolute tablet devices. The choice stays local to the machine and follows the monitor across connector renames. If the screen is unplugged or its description matches multiple active outputs, the tablet maps to the full desktop until a single match is available again. Clear the file and reload to restore Hyprland's default mapping. The session-start machine-layer check reports an invalid or unavailable selection with instructions.
+
+For OpenTabletDriver on Wayland, use **Artist Mode** and check `hyprctl devices` for its virtual tablet. In `otd-gui`, set **Display Area** to the full desktop and apply the settings so Hyprland handles the screen mapping. With two monitors connected, test the pen at all four corners, after switching rice and after unplugging and reconnecting the target screen. [OpenTabletDriver Linux FAQ](https://opentabletdriver.net/Wiki/FAQ/Linux)
+
 ### Screenshots
 
 | Shortcut | Action |
