@@ -172,7 +172,10 @@ check "tablet: dwa nierozróżnialne ekrany → komunikat o mapowaniu zapasowym"
 printf 'desc:   \n' > "$tablet_dat"
 rep=$(MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null); rc=$?
 check "tablet: nieprawidłowy selektor → informacja jak go poprawić" '[[ $rc == 1 && "$rep" == *"Invalid monitor selector in data/tablet-output.dat"* && "$rep" == *"hyprctl reload"* ]]'
+: > "$tablet_dat"
+check "tablet: pusty plik wyboru → OK (ekran domyślny to nie błąd)" 'MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" --doctor </dev/null'
 rm -f -- "$tablet_dat"
+check "tablet: brak pliku wyboru → OK (ekran domyślny to nie błąd)" 'MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" --doctor </dev/null'
 rep=$(MOCK_MONS=three bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null)
 check "sam nowy monitor → droga przez Super+A" '[[ "$rep" == *"monitor DP-3 nie ma"* && "$rep" == *"Super+A → [n]"* && "$rep" != *"install.sh again"* ]]'
 {
@@ -192,11 +195,11 @@ if [[ -n "$LUA" ]]; then
     cat > "$T/tablet.lua" <<'LUA'
 local module, path, description = arg[1], arg[2], arg[3]
 local load_tablet = assert(loadfile(module))
-local layout_changed
-local outputs = {}
-local laptop = { name = "eDP-1", description = "Laptop panel" }
-local external = { name = "HDMI-A-3", description = description .. " (HDMI-A-3)" }
-local monitors = { laptop, external }
+local layout_changed, outputs
+local laptop = { id = 0, name = "eDP-1", description = "Laptop panel" }
+local external = { id = 1, name = "HDMI-A-3", description = description .. " (HDMI-A-3)" }
+local other = { id = 2, name = "DP-2", description = "Other screen" }
+local monitors
 hl = {
     config = function(config)
         outputs[#outputs + 1] = assert(config.input.tablet.output)
@@ -212,35 +215,62 @@ local function write_selector(selector)
     file:write(selector)
     file:close()
 end
-
-load_tablet()
-assert(#outputs == 0 and not layout_changed, "brak pliku powinien zostawić ustawienia Hyprlanda")
-for _, selector in ipairs({ "", "desc: ", "HDMI-A-3", 'desc:Bad "description"' }) do
-    write_selector(selector)
+-- Nowe wczytanie modułu (hyprctl reload) zaczyna z czystym stanem atrapy.
+local function reload(current)
+    outputs, layout_changed, monitors = {}, nil, current
     load_tablet()
-    assert(#outputs == 0 and not layout_changed, "nieprawidłowa wartość powinna zostać pominięta")
+    assert(layout_changed, "mapowanie powinno śledzić zmianę układu")
 end
-write_selector("desc:" .. description .. "\n")
-monitors = { laptop }
-load_tablet()
-assert(#outputs == 1 and outputs[1] == "", "nieobecny ekran przy starcie powinien mapować cały pulpit")
-monitors = { laptop, external }
-layout_changed()
-assert(#outputs == 2 and outputs[2] == external.name, "opis z EDID powinien wybrać aktualne złącze")
-layout_changed()
-assert(#outputs == 2, "powtórne zdarzenie nie powinno zmieniać ustawienia")
-monitors = { laptop }
-layout_changed()
-assert(#outputs == 3 and outputs[3] == "", "odłączenie powinno przywrócić cały pulpit")
+local function expect(count, output, message)
+    assert(#outputs == count and outputs[count] == output,
+        message .. " (oczekiwano " .. count .. ":" .. output .. ", jest " .. #outputs .. ":" .. tostring(outputs[#outputs]) .. ")")
+end
+local function change(current)
+    monitors = current
+    layout_changed()
+end
+
+os.remove(path)
+reload({ laptop, external })
+expect(1, external.name, "bez pliku przy HDMI+eDP powinien wygrać ekran zewnętrzny")
+change({ laptop, external })
+expect(1, external.name, "powtórne zdarzenie nie powinno zmieniać ustawienia")
+change({ laptop })
+expect(2, laptop.name, "po odłączeniu zewnętrznego powinien wygrać panel wbudowany")
 external.name = "HDMI-A-4"
-monitors = { laptop, external }
-layout_changed()
-assert(#outputs == 4 and outputs[4] == external.name, "powrót na innym złączu powinien przywrócić mapowanie")
-monitors[3] = { name = "DP-1", description = description }
-layout_changed()
-assert(#outputs == 5 and outputs[5] == "", "nierozróżnialne ekrany powinny mapować cały pulpit")
+change({ laptop, external })
+expect(3, external.name, "podłączenie zewnętrznego (także na innym złączu) powinno go przywrócić")
+change({ other, laptop, external })
+expect(3, external.name, "pierwszy zewnętrzny to najniższe id, nie kolejność listy")
+change({})
+expect(4, "", "bez monitorów pusty output zostawia cały pulpit")
+reload({ laptop })
+expect(1, laptop.name, "tylko eDP przy starcie → eDP")
+
+for _, selector in ipairs({ "", "desc: ", "HDMI-A-4", 'desc:Bad "description"' }) do
+    write_selector(selector)
+    reload({ laptop, external })
+    expect(1, external.name, "pusty lub zły wybór powinien dać regułę domyślną: " .. selector)
+end
+
+write_selector("desc:Laptop panel\n")
+reload({ laptop, external })
+expect(1, laptop.name, "wybór desc: powinien wygrać z regułą domyślną")
+write_selector("desc:" .. description .. "\n")
+reload({ laptop })
+expect(1, laptop.name, "nieobecny wybrany ekran przy starcie → reguła domyślna")
+external.name = "HDMI-A-3"
+change({ other, laptop, external })
+expect(2, external.name, "opis z EDID powinien wybrać aktualne złącze, nie pierwszy zewnętrzny")
+change({ other, laptop })
+expect(3, other.name, "odłączenie wybranego ekranu → pierwszy zewnętrzny z pozostałych")
+external.name = "HDMI-A-4"
+change({ laptop, other, external })
+expect(4, external.name, "powrót wybranego ekranu na innym złączu powinien przywrócić wybór")
+change({ laptop, other, { id = 3, name = "DP-1", description = description }, { id = 4, name = "DP-3", description = description } })
+expect(5, other.name, "nierozróżnialne ekrany → reguła domyślna")
 LUA
-    check "Lua: bez ustawienia, wybór monitora, odpięcie, powrót i niejednoznaczność" '"$LUA" "$T/tablet.lua" "$REPO/config/hypr/tablet.lua" "$tablet_dat" "$DESC_HDMI"'
+    check "Lua: domyślny ekran zewnętrzny, wbudowany, przepięcia, wybór desc: i niejednoznaczność" '"$LUA" "$T/tablet.lua" "$REPO/config/hypr/tablet.lua" "$tablet_dat" "$DESC_HDMI"'
     rm -f -- "$tablet_dat"
 else
     skip "Lua is not installed — tablet mapping not executed"
