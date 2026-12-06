@@ -66,6 +66,7 @@ hl.config({
 
 -- Monitors
 require(HOME .. "/archenemy/config/hypr/monitorshyprl.lua")
+require(HOME .. "/archenemy/config/hypr/tablet.lua")
 
 -- Workspaces
 require(HOME .. "/archenemy/config/hypr/workspaces.lua")

@@ -67,7 +67,7 @@ Installer prompts, status messages, summaries and descriptions emitted directly 
 |---|---|---|
 | **Rice** (looks) | `rices/<name>/` — folders symlinked into `~/.config` | ✅ |
 | **Shared** (shortcuts, media keys, shell defaults, music config) | Tracked `config/hypr/*.lua`, `config/shell/zsh-defaults.zsh`, `config/shell/rice-look.zsh` and shell catalogs, `config/mpd/mpd.conf` | ✅ |
-| **Machine** (monitors, GPU, hardware keys) | `config/hypr/monitorshyprl.lua`, `workspaces-monitors.lua`, `hardware-keys.lua`, `gpu-env.lua`, `hyprpaper.conf`, `hyprlock-background-<rice>.conf`; `config/mpd/output.conf` — generated locally | ❌ |
+| **Machine** (monitors, GPU, hardware keys, tablet output) | `config/hypr/monitorshyprl.lua`, `workspaces-monitors.lua`, `hardware-keys.lua`, `gpu-env.lua`, `hyprpaper.conf`, `hyprlock-background-<rice>.conf` and `config/mpd/output.conf` are generated locally. Save your tablet output in `data/tablet-output.dat`. | ❌ |
 | **Personal** (your autostart, your app shortcuts, mouse sensitivity, keyboard layouts, your shell aliases, zsh vi key, plugins and CLI choices; your font choice lives outside the checkout in `~/.config/archenemy/fonts/`, see "Fonts") | `config/hypr/autostartpersonalisation.lua`, `config/hypr/autostart-apps.lua`, `config/hypr/appbinds.lua`, `config/hypr/mouse.lua`, `config/hypr/keyboard-layouts.lua`, `config/shell/shellrc`, `config/shell/keys.zsh`, `config/shell/plugins.zsh`, `config/shell/cli-tools.bash`, `config/shell/cli-tools.zsh`, `config/mpd/local.conf` | ❌ |
 
 Generated settings and saved choices in `data/` stay outside git. Back up those files separately from the tracked rice and shared layers.
@@ -181,6 +181,7 @@ archenemy/
 │                                     #   the closed-apps history daemon behind Super+Tab; the new-monitor
 │                                     #   notification, monitor-settings.sh notify).
 │       ├── keyboard.lua              # Media keys (shared).
+│       ├── tablet.lua                # Maps tablets to the monitor selected in data/tablet-output.dat.
 │       ├── gpu_wayland_scaling.lua   # Universal Wayland variables (shared).
 │       └── custom_window_rules.lua   # Window rules (shared).
 │       │   # (*.conf.bak files sit alongside these — old hyprlang versions, to be

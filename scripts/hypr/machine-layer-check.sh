@@ -21,6 +21,7 @@
 #     4. żaden podłączony monitor nie został bez własnej reguły hl.monitor,
 #     5. kod repo nie zmienił się od ostatniego install.sh w katalogach, które
 #        install.sh przetwarza (data/installed-head.dat — audyt 2026-09-23).
+#     6. zapisany wybór monitora tabletu pasuje do jednego aktywnego ekranu.
 #   Odpięty monitor zewnętrzny to normalna sytuacja (laptop w drodze) —
 #   dlatego 2/3 alarmują dopiero, gdy ŻADNA reguła nie pasuje do NICZEGO
 #   (to znaczy zmieniły się nazwy, a nie że czegoś chwilowo nie ma).
@@ -36,6 +37,7 @@ ARCHENEMY_DIR="$HOME/archenemy"
 HYPR_DIR="$ARCHENEMY_DIR/config/hypr"
 MON_CONF="$HYPR_DIR/monitorshyprl.lua"
 WS_CONF="$HYPR_DIR/workspaces-monitors.lua"
+TABLET_DAT="$ARCHENEMY_DIR/data/tablet-output.dat"
 # shellcheck source=scripts/hypr/lib/monitor-id.sh
 source "$ARCHENEMY_DIR/scripts/hypr/lib/monitor-id.sh"
 
@@ -46,6 +48,7 @@ DOCTOR=0
 
 PROBLEMS=()
 NEW_MONITORS=0
+TABLET_PROBLEM=""
 problem() { PROBLEMS+=("$1"); }
 
 # 1. pliki generowane (lista = require() w rices/*/hypr/hyprland.lua)
@@ -151,18 +154,42 @@ if ((${#LIVE_NAMES[@]})); then
     fi
 fi
 
+# 6. Opcjonalne mapowanie tabletu. Bez pliku albo przy pustym pliku działa domyślnie.
+if [[ -f "$TABLET_DAT" ]]; then
+    tablet=""
+    IFS= read -r tablet < "$TABLET_DAT"
+    if [[ -n "$tablet" ]]; then
+        desc="${tablet#desc:}"
+        if [[ "$tablet" != desc:* || ! "$desc" =~ [^[:space:]] ]] || ! monitor_desc_usable "$desc"; then
+            TABLET_PROBLEM="Invalid monitor selector in data/tablet-output.dat. Save a unique desc:<EDID description> or clear the file, then run hyprctl reload."
+        elif ((${#LIVE_NAMES[@]})); then
+            matches=0
+            for d in "${LIVE_DESCS[@]}"; do
+                [[ "$d" == "$desc"* ]] && matches=$((matches + 1))
+            done
+            if (( matches != 1 )); then
+                TABLET_PROBLEM="Tablet uses the full desktop because its monitor is unavailable or ambiguous. Connect the selected monitor or update data/tablet-output.dat and run hyprctl reload."
+            fi
+        fi
+    fi
+fi
+
+if ((${#PROBLEMS[@]})); then
+    FIX="Fix: run ~/archenemy/install/install.sh again (steps [3]–[3.7] re-read the monitors), then log out and back in."
+    # Sam nowy monitor to nie zepsuta warstwa: wystarczy Super+A → [n].
+    (( NEW_MONITORS == ${#PROBLEMS[@]} )) && FIX="Fix: Super+A → [n] sets up the new monitor."
+    problem "$FIX"
+fi
+[[ -n "$TABLET_PROBLEM" ]] && problem "$TABLET_PROBLEM"
+
 if ((${#PROBLEMS[@]} == 0)); then
     (( QUIET )) || echo "machine layer: OK"
     exit 0
 fi
 
-# Sam nowy monitor to nie zepsuta warstwa: wystarczy Super+A → [n].
-FIX="Fix: run ~/archenemy/install/install.sh again (steps [3]–[3.7] re-read the monitors), then log out and back in."
-(( NEW_MONITORS == ${#PROBLEMS[@]} )) && FIX="Fix: Super+A → [n] sets up the new monitor."
-(( QUIET )) || printf 'machine layer: %s\n' "${PROBLEMS[@]}" "$FIX"
+(( QUIET )) || printf 'machine layer: %s\n' "${PROBLEMS[@]}"
 if (( ! DOCTOR )) && command -v notify-send >/dev/null 2>&1; then
     notify-send -a archenemy -u critical "archenemy: machine layer out of date" \
-        "$(printf '%s\n' "${PROBLEMS[@]}")
-$FIX"
+        "$(printf '%s\n' "${PROBLEMS[@]}")"
 fi
 exit 1
