@@ -6,12 +6,14 @@ Name: archenemy yin
 # (config/xournalpp/toolbar.ini): atrament, akcent, szary, czerwony, zielony, niebieski,
 # ciepły, fiolet. Każdy kolor ma kontrast ≥ 3:1 względem papieru #0C0C0E, wszystkie
 # występują w innych plikach wyglądu tego rice'a (pilnuje tests/rice-completeness.sh).
+# Nazwa przy kolorze (podpowiedź w Xournal++) mówi, jaki to kolor naprawdę; gdy rice nie
+# ma danej barwy, jej miejsce zajmuje inny odcień jego palety (yin, yang: szarości).
 # Bez pustych linii: parser Xournal++ 1.3.8 czyta line.front() przed sprawdzeniem pustej.
 230 230 234 Ink
-255 255 255 Accent
+255 255 255 White
 140 140 150 Gray
-224 128  90 Red
-166 166 173 Green
-198 198 204 Blue
-242 160 126 Warm
-134 134 144 Violet
+224 128  90 Ember
+166 166 173 Ash
+198 198 204 Silver
+242 160 126 Light ember
+182 182 189 Light ash

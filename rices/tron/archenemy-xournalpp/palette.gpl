@@ -6,6 +6,8 @@ Name: archenemy tron
 # (config/xournalpp/toolbar.ini): atrament, akcent, szary, czerwony, zielony, niebieski,
 # ciepły, fiolet. Każdy kolor ma kontrast ≥ 3:1 względem papieru #020A0F, wszystkie
 # występują w innych plikach wyglądu tego rice'a (pilnuje tests/rice-completeness.sh).
+# Nazwa przy kolorze (podpowiedź w Xournal++) mówi, jaki to kolor naprawdę; gdy rice nie
+# ma danej barwy, jej miejsce zajmuje inny odcień jego palety (yin, yang: szarości).
 # Bez pustych linii: parser Xournal++ 1.3.8 czyta line.front() przed sprawdzeniem pustej.
 207 238 247 Ink
   0 229 255 Accent
