@@ -154,21 +154,22 @@ if ((${#LIVE_NAMES[@]})); then
     fi
 fi
 
-# 6. Opcjonalne mapowanie tabletu. Bez pliku albo przy pustym pliku działa domyślnie.
+# 6. Opcjonalny wybór monitora tabletu. Bez pliku albo przy pustym pliku tablet.lua
+#    sam wybiera pierwszy ekran zewnętrzny (inaczej wbudowany) — to nie jest błąd.
 if [[ -f "$TABLET_DAT" ]]; then
     tablet=""
     IFS= read -r tablet < "$TABLET_DAT"
     if [[ -n "$tablet" ]]; then
         desc="${tablet#desc:}"
         if [[ "$tablet" != desc:* || ! "$desc" =~ [^[:space:]] ]] || ! monitor_desc_usable "$desc"; then
-            TABLET_PROBLEM="Invalid monitor selector in data/tablet-output.dat. Save a unique desc:<EDID description> or clear the file, then run hyprctl reload."
+            TABLET_PROBLEM="Invalid monitor selector in data/tablet-output.dat, so the tablet uses the default screen (first external, else built-in). Save a unique desc:<EDID description> or clear the file, then run hyprctl reload."
         elif ((${#LIVE_NAMES[@]})); then
             matches=0
             for d in "${LIVE_DESCS[@]}"; do
                 [[ "$d" == "$desc"* ]] && matches=$((matches + 1))
             done
             if (( matches != 1 )); then
-                TABLET_PROBLEM="Tablet uses the full desktop because its monitor is unavailable or ambiguous. Connect the selected monitor or update data/tablet-output.dat and run hyprctl reload."
+                TABLET_PROBLEM="Tablet uses the default screen (first external, else built-in) because the monitor selected in data/tablet-output.dat is unavailable or ambiguous. Connect it or update the file and run hyprctl reload."
             fi
         fi
     fi

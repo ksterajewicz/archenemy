@@ -165,10 +165,10 @@ tablet_dat="$A/data/tablet-output.dat"
 printf 'desc:%s' "$DESC_HDMI" > "$tablet_dat"
 check "tablet: jedno dopasowanie po zmianie nazwy złącza → OK" 'MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" --doctor </dev/null'
 rep=$(MOCK_MONS=edp bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null); rc=$?
-check "tablet: odłączony monitor → komunikat o całym pulpicie i sposobie naprawy" '[[ $rc == 1 && "$rep" == *"Tablet uses the full desktop"* && "$rep" == *"data/tablet-output.dat"* && "$rep" != *"install.sh again"* ]]'
+check "tablet: odłączony monitor → komunikat o ekranie domyślnym i sposobie naprawy" '[[ $rc == 1 && "$rep" == *"Tablet uses the default screen"* && "$rep" == *"data/tablet-output.dat"* && "$rep" != *"install.sh again"* ]]'
 printf 'desc:Acme Twin 24\n' > "$tablet_dat"
 rep=$(MOCK_MONS=twins bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null)
-check "tablet: dwa nierozróżnialne ekrany → komunikat o mapowaniu zapasowym" '[[ "$rep" == *"Tablet uses the full desktop"* ]]'
+check "tablet: dwa nierozróżnialne ekrany → komunikat o mapowaniu zapasowym" '[[ "$rep" == *"Tablet uses the default screen"* ]]'
 printf 'desc:   \n' > "$tablet_dat"
 rep=$(MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null); rc=$?
 check "tablet: nieprawidłowy selektor → informacja jak go poprawić" '[[ $rc == 1 && "$rep" == *"Invalid monitor selector in data/tablet-output.dat"* && "$rep" == *"hyprctl reload"* ]]'
