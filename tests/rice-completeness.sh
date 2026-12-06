@@ -33,6 +33,7 @@
 #       które ma;
 #     - timer: bind Super+Shift+T → timer-ctl.sh switch i reguła
 #       #custom-timer.break w style.css (beta: bez modułu i bez skrótu).
+#     - każdy rice, także beta, wczytuje wspólne mapowanie tabletu.
 #   Tylko odczyt repo, bez roota i bez zapisu.
 #   Uruchom: bash tests/rice-completeness.sh   (kod 0 = wszystko przeszło)
 # =============================================
@@ -125,6 +126,9 @@ else fail "folder zsh/ zabrałby ~/.config/zsh użytkownika: $zsh_dirs"; fi
 
 for dir in "$RICES"/*/; do
     rice="$(basename "$dir")"
+    tablet_requires="$(grep -cxF 'require(HOME .. "/archenemy/config/hypr/tablet.lua")' "${dir}hypr/hyprland.lua" 2>/dev/null)"
+    if [[ "$tablet_requires" == 1 ]]; then ok "$rice: wczytuje wspólny tablet.lua dokładnie raz"
+    else fail "$rice: brakuje pojedynczego require wspólnego tablet.lua"; fi
     is_in "$rice" "${EXCEPTIONS[@]}" && { echo "── $rice: wyjątek (beta), pominięty"; continue; }
     echo "── $rice"
     real_rice="$(readlink -f "$dir")"

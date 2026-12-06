@@ -161,6 +161,18 @@ for f in hardware-keys.lua gpu-env.lua autostartpersonalisation.lua appbinds.lua
 } > "$A/config/hypr/monitorshyprl.lua"
 check "A: reguły desc: + nowe nazwy → OK"     'MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" >/dev/null 2>&1 </dev/null'
 check "HDMI odpięty → nadal OK (nie alarmuj)" 'MOCK_MONS=edp bash "$A/scripts/hypr/machine-layer-check.sh" >/dev/null 2>&1 </dev/null'
+tablet_dat="$A/data/tablet-output.dat"
+printf 'desc:%s' "$DESC_HDMI" > "$tablet_dat"
+check "tablet: jedno dopasowanie po zmianie nazwy złącza → OK" 'MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" --doctor </dev/null'
+rep=$(MOCK_MONS=edp bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null); rc=$?
+check "tablet: odłączony monitor → komunikat o całym pulpicie i sposobie naprawy" '[[ $rc == 1 && "$rep" == *"Tablet uses the full desktop"* && "$rep" == *"data/tablet-output.dat"* && "$rep" != *"install.sh again"* ]]'
+printf 'desc:Acme Twin 24\n' > "$tablet_dat"
+rep=$(MOCK_MONS=twins bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null)
+check "tablet: dwa nierozróżnialne ekrany → komunikat o mapowaniu zapasowym" '[[ "$rep" == *"Tablet uses the full desktop"* ]]'
+printf 'desc:   \n' > "$tablet_dat"
+rep=$(MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null); rc=$?
+check "tablet: nieprawidłowy selektor → informacja jak go poprawić" '[[ $rc == 1 && "$rep" == *"Invalid monitor selector in data/tablet-output.dat"* && "$rep" == *"hyprctl reload"* ]]'
+rm -f -- "$tablet_dat"
 rep=$(MOCK_MONS=three bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null)
 check "sam nowy monitor → droga przez Super+A" '[[ "$rep" == *"monitor DP-3 nie ma"* && "$rep" == *"Super+A → [n]"* && "$rep" != *"install.sh again"* ]]'
 {
@@ -173,6 +185,66 @@ check "nowy monitor i stare nazwy → install.sh" '[[ "$rep" == *"install.sh aga
 check "stare nazwy (zrzut 2026-09-21) → ALARM" '! MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" >/dev/null 2>&1 </dev/null'
 rm -f "$A/config/hypr/appbinds.lua"
 check "brak pliku generowanego → ALARM"      '! MOCK_MONS=both bash "$A/scripts/hypr/machine-layer-check.sh" 2>&1 </dev/null | grep -q "brak config/hypr/appbinds.lua"'
+
+echo "== tablet.lua"
+LUA="$(command -v lua5.4 || command -v lua || true)"
+if [[ -n "$LUA" ]]; then
+    cat > "$T/tablet.lua" <<'LUA'
+local module, path, description = arg[1], arg[2], arg[3]
+local load_tablet = assert(loadfile(module))
+local layout_changed
+local outputs = {}
+local laptop = { name = "eDP-1", description = "Laptop panel" }
+local external = { name = "HDMI-A-3", description = description .. " (HDMI-A-3)" }
+local monitors = { laptop, external }
+hl = {
+    config = function(config)
+        outputs[#outputs + 1] = assert(config.input.tablet.output)
+    end,
+    get_monitors = function() return monitors end,
+    on = function(event, handler)
+        assert(event == "monitor.layout_changed")
+        layout_changed = handler
+    end,
+}
+local function write_selector(selector)
+    local file = assert(io.open(path, "w"))
+    file:write(selector)
+    file:close()
+end
+
+load_tablet()
+assert(#outputs == 0 and not layout_changed, "brak pliku powinien zostawić ustawienia Hyprlanda")
+for _, selector in ipairs({ "", "desc: ", "HDMI-A-3", 'desc:Bad "description"' }) do
+    write_selector(selector)
+    load_tablet()
+    assert(#outputs == 0 and not layout_changed, "nieprawidłowa wartość powinna zostać pominięta")
+end
+write_selector("desc:" .. description .. "\n")
+monitors = { laptop }
+load_tablet()
+assert(#outputs == 1 and outputs[1] == "", "nieobecny ekran przy starcie powinien mapować cały pulpit")
+monitors = { laptop, external }
+layout_changed()
+assert(#outputs == 2 and outputs[2] == external.name, "opis z EDID powinien wybrać aktualne złącze")
+layout_changed()
+assert(#outputs == 2, "powtórne zdarzenie nie powinno zmieniać ustawienia")
+monitors = { laptop }
+layout_changed()
+assert(#outputs == 3 and outputs[3] == "", "odłączenie powinno przywrócić cały pulpit")
+external.name = "HDMI-A-4"
+monitors = { laptop, external }
+layout_changed()
+assert(#outputs == 4 and outputs[4] == external.name, "powrót na innym złączu powinien przywrócić mapowanie")
+monitors[3] = { name = "DP-1", description = description }
+layout_changed()
+assert(#outputs == 5 and outputs[5] == "", "nierozróżnialne ekrany powinny mapować cały pulpit")
+LUA
+    check "Lua: bez ustawienia, wybór monitora, odpięcie, powrót i niejednoznaczność" '"$LUA" "$T/tablet.lua" "$REPO/config/hypr/tablet.lua" "$tablet_dat" "$DESC_HDMI"'
+    rm -f -- "$tablet_dat"
+else
+    skip "Lua is not installed — tablet mapping not executed"
+fi
 
 echo "== install.sh [3] (wycinek: detekcja + opis + unikalność)"
 S=$(grep -n '^# ─── 3. CHECK MONITORS' "$REPO/install/install.sh" | cut -d: -f1)
