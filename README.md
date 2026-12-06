@@ -659,7 +659,7 @@ archenemy/
 │                                     #   row, no dead rows, no -git, only the approved COPR; negative cases → ✗.
 │                                     #   nix-packages.sh — nix/packages.nix without nix (text parser
 │                                     #   tests/lib/nix_packages.py): current vs the map, balanced syntax, only
-│                                     #   pkgs.<attr>, no options/"-"/duplicates, all 66 attrs, groups; mutations → ✗.
+│                                     #   pkgs.<attr>, no options/"-"/duplicates, all 67 attrs, groups; mutations → ✗.
 │                                     #   pkg.sh — install/lib/pkg.sh on fake os-release/sudo/pacman/yay/dnf/rpm/nix-*:
 │                                     #   Arch uses the old commands, Fedora exact RPM names without masking flags,
 │                                     #   COPR/Brave only after "y", NixOS never mutates, unsupported ID → refusal;

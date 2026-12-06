@@ -9,7 +9,7 @@
 #     - składnia (zbalansowane nawiasy, kształt { pkgs }: { core fonts build
 #       optional }), tylko pkgs.<atrybut>, brak opcji NixOS/HM i „-”, brak
 #       duplikatów;
-#     - pokrycie wszystkich 66 atrybutów z inwentarza D10 (62 wiersze
+#     - pokrycie wszystkich 67 atrybutów z inwentarza D10 + xournalpp (63 wiersze
 #       nixos=ok po rozwinięciu base-devel/wayland/libpulse) i zgodność
 #       z mapą: dokładnie atrybuty nixos=ok + jawne dodatki spoza mapy;
 #     - przydział grup (core/fonts/build/optional) i to, że żadna ścieżka
@@ -40,7 +40,7 @@ NIXF="$REPO/nix/packages.nix"
 PY="$REPO/tests/lib/nix_packages.py"
 EXTRAS="xkeyboard_config,zlib"
 
-# Inwentarz D10 (C-D8-10/raport-D10.md i raport-D10-2.md): 66 atrybutów.
+# Inwentarz D10 (C-D8-10/raport-D10.md i raport-D10-2.md): 66 atrybutów; + xournalpp (XP1, 2026-12-06) = 67.
 printf '%s\n' hyprpaper hyprpolkitagent waybar rofi alacritty fastfetch neovim mako thunar \
     cliphist wl-clipboard hyprshot libpulseaudio pulseaudio pavucontrol playerctl brightnessctl \
     swayosd libnotify socat networkmanager_dmenu pciutils gcc gnumake pkg-config wayland \
@@ -48,9 +48,9 @@ printf '%s\n' hyprpaper hyprpolkitagent waybar rofi alacritty fastfetch neovim m
     nerd-fonts.symbols-only noto-fonts papirus-icon-theme brave veracrypt discord btop \
     signal-desktop keepassxc proton-vpn libreoffice qbittorrent vlc mpv mpd mpc ncmpcpp zsh \
     zsh-autosuggestions zsh-syntax-highlighting zsh-completions fd ripgrep zoxide hyprpicker \
-    networkmanagerapplet mangohud gamescope bluetui megasync protonup-qt rustdesk vscodium \
+    networkmanagerapplet mangohud gamescope bluetui megasync protonup-qt rustdesk vscodium xournalpp \
     > "$T/expect"
-check "inwentarz: 66 unikalnych atrybutów"      '[[ $(sort -u "$T/expect" | wc -l) -eq 66 ]]'
+check "inwentarz: 67 unikalnych atrybutów"      '[[ $(sort -u "$T/expect" | wc -l) -eq 67 ]]'
 
 # group_of <plik> <atrybut> — grupa, w której stoi atrybut (pusto = nigdzie).
 group_of() {

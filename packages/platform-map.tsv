@@ -87,6 +87,7 @@ ripgrep	ripgrep	pacman	ripgrep	fedora	ripgrep	cmd:rg	-	fedora=ok;nixos=ok	https:
 zoxide	zoxide	pacman	zoxide	fedora	zoxide	cmd:zoxide	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/zoxide
 starship	starship	pacman	-	-	starship	cmd:starship	-	fedora=unavailable;nixos=ok	https://github.com/starship/starship
 libratbag	libratbag	pacman	libratbag-ratbagd	fedora	services.ratbagd.enable	cmd:ratbagctl	-	fedora=ok;nixos=system-managed	https://mdapi.fedoraproject.org/f44/pkg/libratbag-ratbagd
+xournalpp	xournalpp	pacman	xournalpp	fedora	xournalpp	cmd:xournalpp	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/xournalpp
 hyprpicker	hyprpicker	pacman	hyprpicker	copr:nett00n/hyprland	hyprpicker	cmd:hyprpicker	-	fedora=ok;nixos=ok	https://copr-be.cloud.fedoraproject.org/results/nett00n/hyprland/
 nm-connection-editor	nm-connection-editor	pacman	nm-connection-editor	fedora	networkmanagerapplet	cmd:nm-connection-editor	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/nm-connection-editor
 mangohud	mangohud	pacman	mangohud	fedora	mangohud	cmd:mangohud	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/mangohud
@@ -103,6 +104,7 @@ megasync	megasync	aur	-	-	megasync	cmd:megasync	-	fedora=manual;nixos=ok	https:/
 protonup-qt	protonup-qt	aur	-	-	protonup-qt	-	-	fedora=manual;nixos=ok	https://flathub.org/apps/net.davidotek.pupgui2
 rustdesk-bin	rustdesk-bin	aur	-	-	rustdesk	cmd:rustdesk	-	fedora=manual;nixos=ok	https://github.com/rustdesk/rustdesk/releases
 vscodium-bin	vscodium-bin	aur	-	-	vscodium	cmd:codium	-	fedora=manual;nixos=ok	https://vscodium.com/
+opentabletdriver	opentabletdriver	aur	-	-	hardware.opentabletdriver.enable	cmd:otd-daemon	-	fedora=manual;nixos=system-managed	https://opentabletdriver.net/Wiki/Install/Linux
 # ── instalacje doraźne w install/*.sh (poza listami): yay, ASUS, mikrokod, jądra, GPU, VirtualBox ──
 yay	yay	aur	-	-	-	cmd:yay	-	fedora=unavailable;nixos=unavailable	https://aur.archlinux.org/packages/yay
 asusctl	asusctl	pacman	-	-	services.asusd.enable	cmd:asusctl	-	fedora=manual;nixos=system-managed	https://asus-linux.org/guides/fedora-guide/

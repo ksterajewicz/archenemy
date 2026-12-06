@@ -4,3 +4,7 @@ rustdesk-bin
 # vscodium-bin: gotowe binarki VSCodium (w repo Archa nie ma "vscodium");
 # wersja bez -bin buduje się ze źródeł godzinami — decyzja właściciela 2026-11-14
 vscodium-bin
+# opentabletdriver: sterownik tabletów graficznych w przestrzeni użytkownika (w repo
+# Archa go nie ma, AUR 0.6.8 — 2026-12-06); pakiet blokuje moduły jądra wacom/hid_uclogic,
+# więc bez usługi użytkownika opentabletdriver.service tablet nie działa (README „Drawing tablet”)
+opentabletdriver

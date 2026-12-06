@@ -83,6 +83,7 @@
     "ripgrep" = pkgs.ripgrep;
     "zoxide" = pkgs.zoxide;
     "starship" = pkgs.starship;
+    "xournalpp" = pkgs.xournalpp;
     "hyprpicker" = pkgs.hyprpicker;
     "networkmanagerapplet" = pkgs.networkmanagerapplet;
     "mangohud" = pkgs.mangohud;
