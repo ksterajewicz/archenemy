@@ -295,6 +295,7 @@ archenemy/
 │   │                                 #   keyboard-layouts.sh — Super+A → [k] and Super+Ctrl+1…4: layout list
 │   │                                 #   (data/keyboard-layouts.dat → config/hypr/keyboard-layouts.lua), reload,
 │   │                                 #   read-back; `switch N` = layout #N of the list;
+│   │                                 #   laptop-screen.sh — brightness keys, temporary laptop panel toggle;
 │   │                                 #   mouse-settings.sh — Super+A → [m]: saves data/mouse-sensitivity.dat and
 │   │                                 #   data/mouse-settings.dat, generates config/hypr/mouse.lua, hyprctl reload,
 │   │                                 #   confirms via getoption; hardware DPI and polling through ratbagctl;
@@ -1365,6 +1366,15 @@ You can switch the mode **live** in the TUI under `Super + A` → `[w] workspace
 |---|---|
 | `Super + left-click` | Move window |
 | `Super + right-click` | Resize window |
+
+### Laptop brightness
+
+| Shortcut | Action |
+|---|---|
+| Brightness Down (`XF86MonBrightnessDown`) | Lower brightness with the SwayOSD indicator. At minimum, release and press again to disable the laptop panel while another independent display is active. |
+| Brightness Up (`XF86MonBrightnessUp`) | Raise brightness with the SwayOSD indicator. If the shortcut disabled the panel, restore its saved layout and raise it above minimum. |
+
+Holding Brightness Down stops at the SwayOSD minimum (5% by default, or `server.min_brightness` in its `config.toml`). The panel toggle requires a unique saved EDID description in `data/monitors/`. While the panel is disabled, Hyprland moves its workspaces to the remaining display and mouse or keyboard activity leaves the panel off. Unplugging the last external display restores the panel. Reloading or restarting Hyprland reapplies the saved monitor rules.
 
 ### Drawing tablet
 
