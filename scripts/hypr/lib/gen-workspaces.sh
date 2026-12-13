@@ -35,8 +35,6 @@
 #   (warstwa maszynowa), a nie trzymane w tracked workspaces.lua.
 # =============================================
 
-is_internal_panel() { [[ "$1" == eDP* || "$1" == LVDS* || "$1" == DSI* ]]; }
-
 # lua_string (cytowanie selektora) i lua_comment — z lib/monitor-id.sh;
 # wołający mógł ich nie source'ować (stare testy/atrapy), więc dociągamy obok siebie.
 if ! declare -F lua_string >/dev/null || ! declare -F lua_comment >/dev/null; then

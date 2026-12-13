@@ -24,8 +24,21 @@ hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"))
 hl.bind("XF86AudioNext", hl.dsp.exec_cmd("playerctl next"))
 hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"))
 
--- Jasność przez swayosd-client: zmienia jasność I pokazuje pasek OSD u dołu
--- wszystkich monitorów (swayosd-server autostartuje każdy rice). Zastępuje
--- brightnessctl w bindzie (swayosd robi jedno i drugie).
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("swayosd-client --brightness raise"), { repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("swayosd-client --brightness lower"), { repeating = true })
+-- Powtórzenia dostają identyfikator naciśnięcia. Puszczenie klawisza zamyka
+-- serię nawet po zmianie modyfikatorów, blokady ekranu lub submapy.
+local laptop_screen = "~/archenemy/scripts/hypr/laptop-screen.sh"
+local down_press = 0
+local down_session = string.format("%x", math.random(0, 0x7fffffff))
+local down_held = false
+local function brightness_down()
+    if not down_held then down_press = down_press + 1 end
+    hl.exec_cmd(laptop_screen .. " down " .. down_session .. "-" .. down_press .. (down_held and " repeat" or ""))
+    down_held = true
+end
+local function brightness_down_release() down_held = false end
+
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd(laptop_screen .. " up"), { repeating = true })
+hl.bind("XF86MonBrightnessDown", brightness_down, { repeating = true })
+hl.bind("XF86MonBrightnessDown", brightness_down_release, { release = true, ignore_mods = true, locked = true, dont_inhibit = true, submap_universal = true, allow_input_capture = true, non_consuming = true })
+
+hl.on("monitor.removed", function() hl.exec_cmd(laptop_screen .. " recover") end)

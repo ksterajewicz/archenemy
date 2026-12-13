@@ -32,6 +32,23 @@
 #   nazwa złącza — dokładnie dawne zachowanie.
 # =============================================
 
+# Typ złącza wskazuje panel wbudowany; jego tożsamość nadal daje opis EDID.
+is_internal_panel() { [[ "$1" == eDP* || "$1" == LVDS* || "$1" == DSI* ]]; }
+
+# Tylko jeden zapisany panel z użytecznym selektorem desc:.
+monitor_builtin_selector() {
+    local dir="$1" dat name selector=""
+    for dat in "$dir"/*.dat; do
+        [[ -f "$dat" ]] || continue
+        name=$(grep -m1 '^MONITOR=' "$dat" | cut -d= -f2-)
+        is_internal_panel "$name" || continue
+        [[ -z "$selector" ]] || return 1
+        selector=$(monitor_selector_from_dat "$dat")
+        [[ "$selector" == desc:* ]] || return 1
+    done
+    [[ -n "$selector" ]] && printf '%s\n' "$selector"
+}
+
 # Czy opis nadaje się na selektor: niepusty, bez znaków, które rozerwałyby
 # Lua/hyprlang/wallpaper.dat/regex guarda (cudzysłów, backslash, '#', '=',
 # znaki sterujące). Przecinki Hyprland sam usuwa z opisu (Monitor.cpp).
