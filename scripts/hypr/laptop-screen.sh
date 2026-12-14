@@ -92,12 +92,18 @@ panels = [m for m in monitors if m["description"].startswith(sys.argv[1])]
 if len(panels) != 1:
     raise SystemExit(1)
 panel = panels[0]
-others = sum(
-    m is not panel and not m["disabled"] and m["dpmsStatus"]
-    and m["mirrorOf"] == "none" and m["name"] != "FALLBACK"
-    and not m["name"].startswith("HEADLESS-")
-    for m in monitors
-)
+
+def visible_external(m):
+    if m is panel or m["disabled"] or not m["dpmsStatus"] or m["mirrorOf"] != "none":
+        return False
+    if m["name"] == "FALLBACK" or m["name"].startswith("HEADLESS-"):
+        return False
+    # Wyjście headless może mieć własną nazwę. W 0.56 brak pola backend,
+    # a wyjście Aquamarine headless nie ma opisu EDID.
+    backend = m.get("hardwareDetails", {}).get("backend")
+    return backend != "headless" if backend is not None else bool(m["description"].strip())
+
+others = sum(map(visible_external, monitors))
 print(panel["name"], "off" if panel["disabled"] else "on", others)
 ' "${selector#desc:}")" || return 1
     read -r name panel others <<< "$outputs"
@@ -154,7 +160,7 @@ if [[ "$action" != down || "${3:-}" == repeat ]] ||
     exit $?
 fi
 
-# Potwierdź próg na bieżącym serwerze (np. config zmieniony od jego startu).
+# Po zleceniu obniżenia jeszcze raz sprawdź odczyt względem progu.
 adjust || exit $?
 read_brightness && (( current == minimum )) || exit 0
 # Zapis przed eval: monitor.removed może przyjść już podczas wyłączania.

@@ -1374,7 +1374,7 @@ You can switch the mode **live** in the TUI under `Super + A` → `[w] workspace
 | Brightness Down (`XF86MonBrightnessDown`) | Lower brightness with the SwayOSD indicator. At minimum, release and press again to disable the laptop panel while another independent display is active. |
 | Brightness Up (`XF86MonBrightnessUp`) | Raise brightness with the SwayOSD indicator. If the shortcut disabled the panel, restore its saved layout and raise it above minimum. |
 
-Holding Brightness Down stops at the SwayOSD minimum (5% by default, or `server.min_brightness` in its `config.toml`). The panel toggle requires a unique saved EDID description in `data/monitors/`. While the panel is disabled, Hyprland moves its workspaces to the remaining display and mouse or keyboard activity leaves the panel off. Unplugging the last external display restores the panel. Reloading or restarting Hyprland reapplies the saved monitor rules.
+Holding Brightness Down stops at the SwayOSD minimum (5% by default, or `server.min_brightness` in its `config.toml`). The panel toggle requires a unique saved EDID description in `data/monitors/`. On Hyprland 0.56, the other display must also report a monitor description. While the panel is disabled, Hyprland moves its workspaces to the remaining display and mouse or keyboard activity leaves the panel off. Unplugging the last external display restores the panel. Reloading or restarting Hyprland reapplies the saved monitor rules.
 
 ### Drawing tablet
 

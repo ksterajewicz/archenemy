@@ -98,6 +98,10 @@ reset 13; change_mock 'state["monitors"][1]["dpmsStatus"] = False'; key down
 check 'zewnętrzny w DPMS off nie spełnia bezpiecznika' effect 'not panel["disabled"] and "evals" not in state'
 reset 13; change_mock 'state["monitors"][1]["name"] = "FALLBACK"'; key down
 check 'wirtualny ekran awaryjny nie spełnia bezpiecznika' effect 'not panel["disabled"] and "evals" not in state'
+reset 13; change_mock 'state["monitors"][1].update(name="Virtual", hardwareDetails={"backend": "headless"})'; key down
+check 'wyjście headless o własnej nazwie nie spełnia bezpiecznika (0.57)' effect 'not panel["disabled"] and "evals" not in state'
+reset 13; change_mock 'state["monitors"][1].update(name="Virtual", description="")'; key down
+check 'wyjście bez opisu i typu backendu nie spełnia bezpiecznika (0.56)' effect 'not panel["disabled"] and "evals" not in state'
 reset 13; change_mock 'state["monitors"][1]["description"] = "Test Panel 123 (DP-3)"'; key down
 check 'niejednoznaczny EDID pozostawia zwykłą zmianę jasności' effect 'not panel["disabled"] and "evals" not in state'
 reset 13; sed -i '/^DESCRIPTION=/d' "$D/panel.dat"; key down
