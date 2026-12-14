@@ -19,7 +19,7 @@ OSD="$HOME/.config/swayosd/config.toml"
 mkdir -p "$A" "$D" "${LUA%/*}" "${OSD%/*}" "$T/bin"
 ln -s "$REPO/scripts" "$A/scripts"
 for mock in hyprctl brightnessctl swayosd-client; do
-    ln -s "$REPO/tests/mock/laptop-screen.py" "$T/bin/$mock"
+    ln -s "$REPO/tests/lib/mock_laptop_screen.py" "$T/bin/$mock"
 done
 export PATH="$T/bin:$PATH" HYPRLAND_INSTANCE_SIGNATURE=laptop-screen-test
 export XDG_CONFIG_DIRS="$T/etc/xdg" MOCK_LAPTOP_SCREEN="$T/effects.json"
