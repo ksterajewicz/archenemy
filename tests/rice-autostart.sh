@@ -37,7 +37,10 @@ test_isolate "$REPO/tests/rice-autostart.sh" "$@"
 # Zapisy wyłącznie pod $T (D7): pusty $T po nieudanym mktemp zamieniałby
 # "$T/…" w ścieżki w / — stąd twarde sprawdzenie i ${T:?} przy każdym zapisie.
 ROOT_BEFORE="$(find / -mindepth 1 -maxdepth 1 -printf "%f\n" | LC_ALL=C sort)"
-T="$(mktemp -d)" && [[ -n "$T" && -d "$T" && "$T" != / ]] || { echo "mktemp -d nie zadziałał — przerywam bez zapisu"; exit 1; }
+if ! T="$(mktemp -d)" || [[ -z "$T" || ! -d "$T" || "$T" == / ]]; then
+    echo "mktemp -d nie zadziałał — przerywam bez zapisu"
+    exit 1
+fi
 trap 'rm -rf "$T"' EXIT
 test_environment_init "$T" || exit 1
 
@@ -58,6 +61,8 @@ local handlers, execs, binds = {}, {}, {}
 hl = proxy()
 rawset(hl, "on", function(ev, fn) if ev == "hyprland.start" then handlers[#handlers + 1] = fn end end)
 rawset(hl, "exec_cmd", function(cmd) execs[#execs + 1] = cmd end)
+-- Tablet odpytuje monitory podczas ładowania, zanim zacznie się autostart.
+rawset(hl, "get_monitors", function() return {} end)
 -- Bindy z komendą: hl.bind(klawisz, hl.dsp.exec_cmd(cmd)) → "BIND klawisz => cmd"
 local dsp = proxy()
 rawset(dsp, "exec_cmd", function(cmd) return { exec = cmd } end)
