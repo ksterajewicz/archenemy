@@ -60,6 +60,7 @@ sys.exit(not eval(sys.argv[2]))' "$MOCK_LAPTOP_SCREEN" "$1"
 
 key() { "$A/scripts/hypr/laptop-screen.sh" "$@"; }
 PASS=0 FAIL=0 SKIP=0
+skip() { SKIP=$((SKIP + 1)); printf '  ? skip: %s\n' "$1"; }
 check() {
     local label="$1"; shift
     if "$@"; then
@@ -142,9 +143,9 @@ LUA
     }
     check 'bindy Lua rozróżniają pierwsze naciśnięcie, powtórzenie i puszczenie' lua_callbacks
 else
-    SKIP=1
-    echo '  ? skip: brak lua5.4 — bindy Lua nie zostały wykonane'
+    skip 'lua5.4 is not installed — bindy Lua nie zostały wykonane'
 fi
 
-printf '\npassed: %s, failed: %s, skipped: %s\n' "$PASS" "$FAIL" "$SKIP"
+echo ""
+echo "passed: $PASS, failed: $FAIL, skipped: $SKIP"
 (( FAIL == 0 ))
