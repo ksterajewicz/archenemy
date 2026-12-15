@@ -373,7 +373,15 @@ run '' 'pkg_version hyprland; echo "rc=$?"'
 check "pkg_version Fedora: rpm %{VERSION} 0.57.2 → 0" '[[ "$OUT" == *"0.57.2"*"rc=0"* ]] && has_call "rpm -q --qf %{VERSION}\\n hyprland"'
 reset_state; osr 'ID=fedora' 'VERSION_ID=46'
 run 'n\n' 'pkg_install_extra hyprland; echo "rc=$?"'
-check "Fedora spoza sprawdzonych wydań → ostrzeżenie przy COPR" '[[ "$OUT" == *"checked for Fedora 43 44 45, not 46"* ]]'
+check "Fedora spoza sprawdzonych wydań → ostrzeżenie przy COPR" '[[ "$OUT" == *"checked for Fedora 44 45, not 46"* ]]'
+reset_state; osr 'ID=fedora' 'VERSION_ID=43'
+run 'n\n' 'pkg_install_extra hyprland; echo "rc=$?"'
+check "Fedora 43 (EOL 2026-12-02) → ostrzeżenie przy COPR" '[[ "$OUT" == *"checked for Fedora 44 45, not 43"* ]]'
+for v in 44 45; do
+    reset_state; osr 'ID=fedora' "VERSION_ID=$v"
+    run 'n\n' 'pkg_install_extra hyprland; echo "rc=$?"'
+    check "Fedora $v (wspierana) → COPR bez ostrzeżenia o wydaniu" '[[ "$OUT" == *"COPR nett00n/hyprland"* && "$OUT" != *"checked for Fedora"* ]]'
+done
 
 echo "== NixOS: bez mutacji"
 osr 'ID=nixos' 'VERSION_ID=26.05'

@@ -187,9 +187,10 @@ if ! command -v hyprctl &>/dev/null; then
         exit 1
     fi
     if [[ "$PLATFORM" == fedora ]]; then
-        # Hyprland Fedory jest za stary (< 0.56, Lua): jedyne źródło to COPR
+        # Fedora nie ma pakietu hyprland (wycofany 2025-09-30, dead.package;
+        # mdapi f44/f45 → 400, odczyt 2026-12-15): jedyne źródło to COPR
         # nett00n/hyprland — pkg_install_extra pokazuje je i pyta [y/N].
-        echo -e "Fedora's own Hyprland is older than 0.56, which archenemy needs."
+        echo -e "Fedora's repositories have no Hyprland package; archenemy needs Hyprland 0.56 or newer from a COPR."
         pkg_install_extra hyprland
         case $? in
             0)  echo ""

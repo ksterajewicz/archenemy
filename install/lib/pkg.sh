@@ -87,8 +87,10 @@ PKG_COPR_PROJECT="nett00n/hyprland"
 PKG_COPR_URL="https://copr-be.cloud.fedoraproject.org/results/nett00n/hyprland/"
 PKG_BRAVE_REPOFILE="https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo"
 PKG_BRAVE_URL="https://brave.com/linux/"
-# Wydania Fedory, dla których COPR sprawdzono w repodata (raport D3, 2026-11-17).
-PKG_COPR_VERIFIED="43 44 45"
+# Wspierane wydania Fedory, dla których COPR sprawdzono w repodata (odczyt
+# 2026-12-15: hyprland 0.57.2-7 dla F44 i F45). F43 ma EOL od 2026-12-02 —
+# COPR nadal ją buduje, ale archenemy jej nie wspiera (ostrzeżenie niżej).
+PKG_COPR_VERIFIED="44 45"
 
 _pkg_test() { [[ "${ARCHENEMY_TEST:-}" == 1 ]]; }
 
