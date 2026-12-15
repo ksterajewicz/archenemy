@@ -131,7 +131,7 @@ asked()   { grep -q '^ASK: .*opentabletdriver' <<< "$out"; }
 enabled() { grep -qxF 'systemctl --user enable --now opentabletdriver.service' <<< "$calls"; }
 otd_calls() { grep -c 'opentabletdriver' <<< "$calls"; }
 # Mutacje: enable/start/rmmod/modprobe/sudo (sudo -k z pułapki platformy nie jest mutacją).
-mutated() { grep -vx 'sudo -k' <<< "$calls" | grep -qE '^(sudo |rmmod|modprobe)|^systemctl( --user)? (enable|disable|start|stop|restart)( |$)'; }
+mutated() { grep -qE '^(sudo |rmmod|modprobe)|^systemctl( --user)? (enable|disable|start|stop|restart)( |$)' < <(grep -vx 'sudo -k' <<< "$calls"); }
 
 echo "== Arch: OTD nie zainstalowany → nic"
 reset; OTD_HOOK=0 run arch 'y\n'

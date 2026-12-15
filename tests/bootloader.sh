@@ -97,7 +97,7 @@ boot() {
 }
 snap() { (cd "$B" && find . -type f -exec md5sum {} + | sort); }
 untouched() { [[ "$(snap)" == "$before" ]] && ! grep -q '^grub-mkconfig' "$MOCK_LOG" \
-    && ! grep -v '^bootctl is-installed' "$MOCK_LOG" | grep -q '^bootctl'; }
+    && ! grep -q '^bootctl' < <(grep -v '^bootctl is-installed' "$MOCK_LOG"); }
 regenerated() { grep -qx "grub-mkconfig -o $B/grub/grub.cfg" "$MOCK_LOG"; }
 installed() { grep -qx "sudo pacman -S --needed $*" "$MOCK_LOG"; }
 no_install() { ! grep -q '^pacman -S' "$MOCK_LOG"; }

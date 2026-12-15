@@ -181,7 +181,7 @@ apply_mpd_output() {
     restart_mpd_and_wait || { echo "mpd did not come back after restart (journalctl --user -u mpd)"; return 1; }
 
     # state_file mógł wyłączyć wyjście o tej nazwie; brak na liście = mpd czyta inny config.
-    if ! mpc outputs 2>/dev/null | grep -Fq "($name) is "; then
+    if ! grep -Fq "($name) is " < <(mpc outputs 2>/dev/null); then
         echo "mpd does not list output '$name'"
         return 1
     fi

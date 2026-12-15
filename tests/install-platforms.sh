@@ -135,12 +135,12 @@ ran() { grep -qx "RUN $1" "$CALLS"; }
 no_helpers() { ! grep -q '^RUN ' "$CALLS"; }
 # Na Fedorze/NixOS: jedyne dozwolone sudo to `sudo -k` z pułapki (Fedora bez flagi).
 no_mutation() {
-    ! grep -vx 'sudo -k' "$CALLS" | grep -qE '^(sudo|pacman|yay|dnf|ufw|modprobe|usermod|mkinitcpio|grub-mkconfig) ' \
+    ! grep -qE '^(sudo|pacman|yay|dnf|ufw|modprobe|usermod|mkinitcpio|grub-mkconfig) ' < <(grep -vx 'sudo -k' "$CALLS") \
         && ! grep -qE '^systemctl (--user )?(enable|disable|start|restart|stop|mask)' "$CALLS"
 }
 sudo_k_only() {   # sudo_k_only <platforma> — NixOS i Fedora z flagą: zero sudo, nawet -k
     case "$1" in
-        fedora\|*\|0) ! grep -vx 'sudo -k' "$CALLS" | grep -q '^sudo ' ;;
+        fedora\|*\|0) ! grep -q '^sudo ' < <(grep -vx 'sudo -k' "$CALLS") ;;
         *) ! grep -q '^sudo ' "$CALLS" ;;
     esac
 }

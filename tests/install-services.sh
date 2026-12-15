@@ -469,7 +469,7 @@ if [[ -n "$REV" ]]; then
         (( i == ${#r[@]} ))
     }
     # diff_only <wzorzec> <baza> <bieżące> — każdy różniący się wiersz pasuje do wzorca.
-    diff_only() { ! diff <(echo "$2") <(echo "$3") | grep '^[<>]' | grep -vE -- "$1" | grep -q .; }
+    diff_only() { ! grep -q . < <(diff <(echo "$2") <(echo "$3") | grep '^[<>]' | grep -vE -- "$1"); }
     prompts() { grep '^ASK: ' <<< "$1"; }
     for sc in "${SCEN[@]}"; do
         IFS='|' read -r name step input states envs outmode <<< "$sc"

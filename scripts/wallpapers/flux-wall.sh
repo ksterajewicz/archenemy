@@ -197,7 +197,7 @@ audio_args() {      # ustawia AUDIO_ARGS
     AUDIO_ARGS=()
     local sink
     command -v pactl >/dev/null 2>&1 || return 0
-    "$BIN" --help 2>&1 | grep -q -- '--audio-device' || return 0
+    grep -q -- '--audio-device' < <("$BIN" --help 2>&1) || return 0
     sink="$(pactl get-default-sink 2>/dev/null)"
     [[ -n "$sink" ]] && AUDIO_ARGS=("--audio-device=${sink}.monitor")
 }
@@ -207,7 +207,7 @@ audio_args() {      # ustawia AUDIO_ARGS
 # raster jak dawniej — wtedy nic nie podajemy, żeby w ogóle wystartowała.
 dither_args() {     # ustawia DITHER_ARGS
     DITHER_ARGS=()
-    "$BIN" --help 2>&1 | grep -q -- '--no-dither' || return 0
+    grep -q -- '--no-dither' < <("$BIN" --help 2>&1) || return 0
     if [[ "$FLUX_WALL_DITHER" == "1" ]]; then DITHER_ARGS=(--dither)
     else DITHER_ARGS=(--no-dither); fi
 }

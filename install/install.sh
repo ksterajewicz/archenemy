@@ -2052,7 +2052,7 @@ else
             UFW_FAIL="pacman (ufw package)"
         elif ! sudo ufw default deny incoming || ! sudo ufw default allow outgoing; then
             UFW_FAIL="ufw default deny/allow"
-        elif ! sudo ufw enable || ! sudo ufw status 2>/dev/null | grep -q '^Status: active'; then
+        elif ! sudo ufw enable || ! grep -q '^Status: active' < <(sudo ufw status 2>/dev/null); then
             UFW_FAIL="ufw enable (status is not 'active')"
         elif ! sudo systemctl enable ufw || ! systemctl is-enabled --quiet ufw; then
             UFW_FAIL="systemctl enable ufw"

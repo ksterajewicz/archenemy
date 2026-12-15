@@ -48,7 +48,7 @@ case "$cmd" in
     set)
         name="${3:-}"
         [[ -n "$name" ]] || usage
-        if ! list_devices "$kind" | cut -f1 | grep -Fqx -- "$name"; then
+        if ! grep -Fqx -- "$name" < <(list_devices "$kind" | cut -f1); then
             echo "✗ no such device: $name" >&2
             exit 1
         fi
