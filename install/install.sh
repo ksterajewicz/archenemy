@@ -1180,7 +1180,7 @@ if [[ "$ans" =~ ^[Yy]$ ]]; then
         name=$(basename "$src")
         dest="$CONFIG_DIR/$name"
         if [[ -e "$dest" && ! -L "$dest" ]]; then
-            cp -r "$dest" "$BACKUP_DIR/$name"
+            cp -R "$dest" "$BACKUP_DIR/$name"
             echo -e "  ${GREEN}✓ backed up ~/.config/$name${NC}"
         fi
     done

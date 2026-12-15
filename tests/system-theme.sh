@@ -208,7 +208,7 @@ check "GRUB: zła wysokość → odmowa"                '! bash "$BUILD" grub "$
 check "GRUB: glif ASCII albo dwa znaki → odmowa"   '! bash "$BUILD" grub "$T/b/g3" -g A 2>/dev/null && ! bash "$BUILD" grub "$T/b/g4" -g "$GLYPH$GLYPH" 2>/dev/null'
 check "GRUB: brak fontu w systemie → odmowa z nazwą pakietu" 'out="$(MOCK_FONTS=/nonexistent bash "$BUILD" grub "$T/b/g5" 2>&1)"; [[ $? -ne 0 && "$out" == *"ttf-jetbrains-mono-nerd"* ]]'
 # Deklaracja rice'a to dane: wartość z poleceniem nie jest wykonywana.
-mkdir -p "$T/repo2/rices/evil" && cp -r "$REPO/src" "$REPO/assets" "$REPO/scripts" "$REPO/install" "$T/repo2/" 2>/dev/null
+mkdir -p "$T/repo2/rices/evil" && cp -R "$REPO/src" "$REPO/assets" "$REPO/scripts" "$REPO/install" "$T/repo2/" 2>/dev/null
 printf 'GRUB_BACKGROUND="$(touch %s/pwned)"\nGRUB_TEXT="#000000"\n' "$T" > "$T/repo2/rices/evil/system-theme.conf"
 bash "$T/repo2/src/system-theme/build.sh" grub "$T/b/g6" >/dev/null 2>&1; rc=$?
 check "deklaracja rice'a to dane: polecenie w wartości nie wykonane, budowa odmawia" '[[ $rc -ne 0 && ! -e "$T/pwned" ]]'
@@ -218,9 +218,9 @@ echo "== B: system-theme-sync.sh — wybory użytkownika jako dane"
 # (motyw bazowy dla demo_beta), katalog GRUB-a, ustawienia roota.
 sysroot() {
     rm -rf "$S" "$A"; mkdir -p "$THEMES" "$S/etc/archenemy" "$S/boot/grub/themes" "$A/data/monitors"
-    cp -r "$T/b/sddm-yin" "$THEMES/archenemy-yin"; cp -r "$T/b/sddm-tron" "$THEMES/archenemy-tron"
-    cp -r "$T/b/sddm-tron" "$THEMES/archenemy-demo"
-    cp -r "$T/b/grub" "$GDIR"; rm -f "$GDIR/theme.txt"
+    cp -R "$T/b/sddm-yin" "$THEMES/archenemy-yin"; cp -R "$T/b/sddm-tron" "$THEMES/archenemy-tron"
+    cp -R "$T/b/sddm-tron" "$THEMES/archenemy-demo"
+    cp -R "$T/b/grub" "$GDIR"; rm -f "$GDIR/theme.txt"
     cp "$GDIR/theme-tron-distro.txt" "$GDIR/theme-demo-distro.txt"
     printf 'STATE_USER=%s\nSTATE_DIR=%s\nGLYPH=%s\nSDDM=1\nGRUB=1\n' "$(id -un)" "$A" "$GLYPH" > "$S/etc/archenemy/system-theme.conf"
     : > "$MOCK_LOG"

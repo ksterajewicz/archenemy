@@ -162,15 +162,15 @@ fresh() {
     mkdir -p "$A/config/shell" "$A/scripts/hypr" "$FSROOT"
     : > "$CALLS"
     [[ "$code" == base ]] && from="$BASE"
-    cp -r "$from/scripts/shell" "$from/scripts/appbinds" "$A/scripts/"
-    [[ -d "$from/scripts/hypr/lib" ]] && cp -r "$from/scripts/hypr/lib" "$A/scripts/hypr/"
+    cp -R "$from/scripts/shell" "$from/scripts/appbinds" "$A/scripts/"
+    [[ -d "$from/scripts/hypr/lib" ]] && cp -R "$from/scripts/hypr/lib" "$A/scripts/hypr/"
     cp "$from/config/shell/zsh-defaults.zsh" "$from/config/shell/emacs-default-bindings.txt" \
        "$from/config/shell/cli-tools.tsv" "$from/config/shell/cli-tools-v1.tsv" "$A/config/shell/"
     # Baza sprzed D8 nie czyta pkg.sh (kopia nieszkodliwa); baza od D8 tak — bez
     # niej porównanie wychodziło „nieobsługiwana dystrybucja” (D10).
     if [[ -d "$from/install/lib" ]]; then
         mkdir -p "$A/install" "$A/packages"
-        cp -r "$from/install/lib" "$A/install/"
+        cp -R "$from/install/lib" "$A/install/"
         cp "$from/packages/platform-map.tsv" "$A/packages/"
     fi
     printf '[[ $- != *i* ]] && return\nPS1=x\n' > "$H/.bashrc"

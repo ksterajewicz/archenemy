@@ -172,7 +172,7 @@ WORK="$1"; THEME="$2"; OUT="$3"; SIZE="$4"; WAIT="$5"
 mount --bind "$WORK/passwd" /etc/passwd || exit 1
 [[ -f /etc/hostname ]] && { mount --bind "$WORK/hostname" /etc/hostname || exit 1; }
 mount -t tmpfs tmpfs /usr/local/share || exit 1
-cp -r "$WORK/share/." /usr/local/share/ || exit 1
+cp -R "$WORK/share/." /usr/local/share/ || exit 1
 
 [[ -f "$WORK/fonts.conf" ]] && export FONTCONFIG_FILE="$WORK/fonts.conf"
 export HOME="$WORK/home" XDG_RUNTIME_DIR="$WORK/run"
