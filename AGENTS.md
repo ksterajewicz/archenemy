@@ -674,7 +674,9 @@ Rules that follow directly from the table:
   commands written by tests in heredocs, `printf` or Python strings, because
   the kernel executes them too. `tests/repo-hygiene.sh` rejects any fixed bash
   shebang and starts every shebang inside a user/mount namespace where
-  `/usr/bin/bash` is masked (skip when `unshare -rm` is unavailable).
+  `/usr/bin/bash` is masked — or directly on a system that has neither
+  `/bin/bash` nor `/usr/bin/bash` (NixOS, the `nixos/nix` CI job); skip only
+  when neither works.
   Inside files the session runs (`scripts/`, `install/`, `rices/`, `config/`,
   `nix/`, `src/flux-wall/tools/`) there is no `/bin/bash`, `/usr/bin/bash`
   or fixed `/usr/bin/<program>` either — not even in a comment or an advice

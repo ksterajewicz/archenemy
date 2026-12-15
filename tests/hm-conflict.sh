@@ -44,9 +44,11 @@ T="$(mktemp -d)" && [[ -n "$T" && -d "$T" && "$T" != / ]] || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 test_environment_init "$T" || exit 1
 
-PASS=0; FAIL=0
+PASS=0; FAIL=0; SKIP=0
 ok()   { PASS=$((PASS + 1)); echo "  ✓ $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  ✗ $1"; }
+# skip — czego w tym środowisku nie da się sprawdzić (np. obraz nixos/nix w CI): liczone, nigdy ✓.
+skip() { SKIP=$((SKIP + 1)); echo "  ? skip: $1"; }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
 # ─── atrapy: wszystko, co biblioteka mogłaby odpalić, zostawia ślad w logu ──
@@ -318,8 +320,8 @@ check "nic nie zapisane (HOME i checkout)"        '[[ "$(find "$H3" "$ST/llll-ar
 
 echo "== izolacja"
 if escaped="$(test_escapes "$T")"; then ok "zero zapisów poza \$T w: $(test_isolation_dirs)"
-elif [[ $? == 2 ]]; then echo "  – izolacja niedostępna (unshare/overlay)"
+elif [[ $? == 2 ]]; then skip "izolacja niedostępna (unshare/overlay, np. kontener CI) — zapisów poza \$T nie sprawdzam"
 else fail "zapisy poza \$T: ${escaped//$'\n'/ }"; fi
 echo
-echo "Wynik: $PASS ✓ / $FAIL ✗"
+echo "Wynik: $PASS ✓ / $FAIL ✗ / $SKIP skip"
 [[ "$FAIL" -eq 0 ]]

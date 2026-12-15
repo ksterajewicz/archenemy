@@ -30,9 +30,11 @@ T="$(mktemp -d)" && [[ -n "$T" && -d "$T" && "$T" != / ]] || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 test_environment_init "$T" || exit 1
 
-PASS=0; FAIL=0
+PASS=0; FAIL=0; SKIP=0
 ok()   { PASS=$((PASS + 1)); echo "  ✓ $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  ✗ $1"; }
+# skip — czego w tym środowisku nie da się sprawdzić (np. obraz nixos/nix w CI): liczone, nigdy ✓.
+skip() { SKIP=$((SKIP + 1)); echo "  ? skip: $1"; }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
 GEN="$REPO/nix/generate-packages.sh"
@@ -68,7 +70,7 @@ check "nagłówek: lista nie włącza usług"         'grep -q "does NOT enable 
 check "funkcja { pkgs }:"                        'grep -qx "{ pkgs }:" "$NIXF"'
 
 if ! command -v python3 >/dev/null 2>&1; then
-    echo "  – skip: brak python3 (parser tekstowy)"
+    skip "brak python3 — parser tekstowy nix/packages.nix pominięty"
 else
     echo "== parser tekstowy (bez nix): składnia, atrybuty, pokrycie, zgodność z mapą"
     out="$(python3 "$PY" "$NIXF" --expect "$T/expect" --map "$REPO/packages/platform-map.tsv" --extra "$EXTRAS")"
@@ -140,8 +142,8 @@ check "znaki spoza atrybutu → kod 2"             '[[ $rc -eq 2 ]] && grep -q "
 
 echo "== izolacja"
 if escaped="$(test_escapes "$T")"; then ok "zero zapisów poza \$T w: $(test_isolation_dirs)"
-elif [[ $? == 2 ]]; then echo "  – izolacja niedostępna (unshare/overlay)"
+elif [[ $? == 2 ]]; then skip "izolacja niedostępna (unshare/overlay, np. kontener CI) — zapisów poza \$T nie sprawdzam"
 else fail "zapisy poza \$T: ${escaped//$'\n'/ }"; fi
 echo
-echo "Wynik: $PASS ✓ / $FAIL ✗"
+echo "Wynik: $PASS ✓ / $FAIL ✗ / $SKIP skip"
 [[ "$FAIL" -eq 0 ]]

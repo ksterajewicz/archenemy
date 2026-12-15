@@ -283,16 +283,26 @@ export PATH="$1/bin:/usr/bin"
 ok=0; for s in "$1"/sb/*; do [ "$("$s" 2>/dev/null)" = SHEBANG-OK ] && ok=$((ok + 1)); done
 echo "ok=$ok"
 "$1/old" >/dev/null 2>"$1/old.err"; echo "old=$?"'
-if ns_out="$(unshare -rm "$NB/bin/bash" -c "$NS_SCRIPT" ns "$NB" 2>/dev/null)" && [[ "$ns_out" == ok=* ]]; then
+# System naprawdę bez /bin/bash i /usr/bin/bash (NixOS, job CI na obrazie
+# nixos/nix, gdzie unshare blokuje seccomp): ten sam skrypt bez pierwszej
+# linii (montowania) biegnie wprost — prawdziwe środowisko zamiast atrapy.
+ns_how=""
+if [[ ! -e /bin/bash && ! -e /usr/bin/bash ]]; then
+    ns_how="na tym systemie bez /bin/bash i /usr/bin/bash"
+    ns_out="$("$NB/bin/bash" -c "${NS_SCRIPT#*$'\n'}" ns "$NB" 2>/dev/null)"
+elif ns_out="$(unshare -rm "$NB/bin/bash" -c "$NS_SCRIPT" ns "$NB" 2>/dev/null)" && [[ "$ns_out" == ok=* ]]; then
+    ns_how="w unshare -rm"
+fi
+if [[ -n "$ns_how" ]]; then
     if [[ "$ns_out" == *"ok=${#bash_files[@]}"$'\n'* ]]; then
-        ok "bez /bin/bash startuje każdy z ${#bash_files[@]} shebangów (bash tylko z PATH)"
+        ok "bez /bin/bash ($ns_how) startuje każdy z ${#bash_files[@]} shebangów (bash tylko z PATH)"
     else
-        fail "bez /bin/bash nie startują wszystkie shebangi: $ns_out (oczekiwano ok=${#bash_files[@]})"
+        fail "bez /bin/bash ($ns_how) nie startują wszystkie shebangi: $ns_out (oczekiwano ok=${#bash_files[@]})"
     fi
     if [[ "$ns_out" == *old=126* ]] && grep -q 'bad interpreter' "$NB/old.err"; then
-        ok "kontrola: stary shebang /bin/bash w tym środowisku pada (bad interpreter) — atrapa naprawdę nie ma /bin/bash"
+        ok "kontrola: stary shebang /bin/bash w tym środowisku pada (bad interpreter) — naprawdę nie ma /bin/bash"
     else
-        fail "kontrola: stary shebang /bin/bash nie padł — atrapa ma /bin/bash, test niczego nie dowodzi ($ns_out)"
+        fail "kontrola: stary shebang /bin/bash nie padł — środowisko ma /bin/bash, test niczego nie dowodzi ($ns_out)"
     fi
 else
     SKIP=$((SKIP + 1)); echo "  ? skip: unshare -rm niedostępne (brak przestrzeni nazw użytkownika) — test bez /bin/bash pominięty"
