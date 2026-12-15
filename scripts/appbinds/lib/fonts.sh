@@ -196,7 +196,8 @@ font_apply() (
     fi
     prev="$(font_override)"
     stage="$(mktemp -d "$FONT_DIR/.transaction.XXXXXX")" || return 1
-    # shellcheck disable=SC2329  # wywoływana przez trap EXIT
+    # Wywoływana przez trap EXIT: ShellCheck 0.10 zgłasza jej ciało jako SC2317, 0.11+ jako SC2329.
+    # shellcheck disable=SC2317,SC2329
     font_transaction_cleanup() {
         local item rollback_failed=0
         if (( ! committed )); then

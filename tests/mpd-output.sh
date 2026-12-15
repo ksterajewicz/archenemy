@@ -101,6 +101,8 @@ echo "== stan w menu"
 setup; apply_mpd_output pipewire >/dev/null
 check "bieżące wyjście z mpd, bez fifo (A5)"   '[[ "$(mpd_current_output)" == PipeWire ]]'
 touch "$T/mpd/down"; rm "$MOCK_MPD_CONF"
+# Atrapa wołana pośrednio z mpd_current_output (0.10: SC2317, 0.11+: SC2329).
+# shellcheck disable=SC2317,SC2329
 mpc() { return 1; }
 check "mpd nie odpowiada → zapisany wybór"     '[[ "$(mpd_current_output)" == *"saved, mpd not responding"* ]]'
 unset -f mpc

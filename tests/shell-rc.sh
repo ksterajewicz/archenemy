@@ -40,7 +40,7 @@ export HOME="$H" ARCHENEMY_DIR="$H/archenemy"
 # shellcheck source=../scripts/shell/lib/shell-rc.sh
 source "$REPO/scripts/shell/lib/shell-rc.sh"
 B="$H/.bashrc"
-baks() { find "$H" -maxdepth 1 -name "${1:-.bashrc}.bak-*" | wc -l; }
+baks() { find "$H" -maxdepth 1 -name ".bashrc.bak-*" | wc -l; }
 
 # ~/.bashrc z Archa (skel) + rzeczy użytkownika, w tym takie, które MUSZĄ zostać.
 cat > "$B" <<'EOF'

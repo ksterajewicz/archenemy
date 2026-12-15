@@ -36,7 +36,8 @@ source "$REPO/tests/lib/environment.sh"
 # D7F R3: cały pakiet w przestrzeni nazw z overlayem (zapisy poza $T wykrywalne, host nietknięty).
 test_isolate "$REPO/tests/install-services.sh" "$@"
 ROOT_BEFORE="$(find / -mindepth 1 -maxdepth 1 -printf "%f\n" | LC_ALL=C sort)"
-T="$(mktemp -d)" && [[ -n "$T" && -d "$T" && "$T" != / ]] || { echo "mktemp -d nie zadziałał — przerywam bez zapisu"; exit 1; }
+T="$(mktemp -d)"
+[[ -n "$T" && -d "$T" && "$T" != / ]] || { echo "mktemp -d nie zadziałał — przerywam bez zapisu"; exit 1; }
 trap 'rm -rf "${T:?}"' EXIT
 test_environment_init "$T" || exit 1
 

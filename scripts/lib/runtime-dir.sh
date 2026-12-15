@@ -35,6 +35,9 @@ _archenemy_private_dir() {
     (( (8#$mode & 8#077) == 0 && (8#$mode & 8#700) == 8#700 ))
 }
 
+# $1 to opcjonalne --existing; wywołanie bez argumentu jest poprawne (ShellCheck 0.10
+# zgłaszał wtedy SC2119 w każdym skrypcie wołającym, wyłączenie SC2120 obejmuje i je).
+# shellcheck disable=SC2120
 archenemy_runtime_dir() {
     local d
     for d in "${XDG_RUNTIME_DIR:-}" "${ARCHENEMY_RUNTIME_SYSTEM:-/run/user/$UID}"; do
