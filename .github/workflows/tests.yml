@@ -57,11 +57,14 @@ jobs:
     steps:
       - name: Install test tools
         # Odpowiedniki listy z joba Archa; ShellCheck i python3 pod nazwami
-        # Fedory, tar jawnie (helper-gates.sh, update-archenemy.sh), sudo, bo
-        # pkg.sh woła `sudo dnf`, dnf5-plugins dla `dnf copr` i `config-manager`.
+        # Fedory. Komendę `python` (archenemy-doctor.sh, bluetooth.sh,
+        # doctor-platforms.sh, tui-lines.sh; na Archu z pakietu python) daje na
+        # Fedorze osobny python-unversioned-command — python3 ma go tylko
+        # w Recommends. tar jawnie (helper-gates.sh, update-archenemy.sh), sudo,
+        # bo pkg.sh woła `sudo dnf`, dnf5-plugins dla `dnf copr` i `config-manager`.
         run: |
-          dnf -y install git bash coreutils util-linux procps-ng python3 lua socat \
-            ShellCheck curl diffutils findutils grep sed gawk which tar sudo dnf5-plugins
+          dnf -y install git bash coreutils util-linux procps-ng python3 python-unversioned-command \
+            lua socat ShellCheck curl diffutils findutils grep sed gawk which tar sudo dnf5-plugins
           dnf --version
       - name: Check out the tested commit
         env:
