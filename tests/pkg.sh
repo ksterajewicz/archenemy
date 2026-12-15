@@ -368,6 +368,9 @@ check "pkg_install_extra: RPM Fusion i repo Fedory nie są jego (3), zero polece
 run '' 'pkg_hint networkmanager-dmenu; pkg_hint discord; pkg_hint hyprland; pkg_hint waybar; pkg_hint ttf-iosevka-nerd'
 check "pkg_hint Fedora: ręcznie z URL, RPM Fusion, COPR, dnf, fonty" \
     '[[ "$OUT" == *"install manually: https://github.com/firecat53/networkmanager-dmenu"* && "$OUT" == *"Enable RPM Fusion"*"sudo dnf install discord"* && "$OUT" == *"sudo dnf copr enable nett00n/hyprland && sudo dnf install hyprland"* && "$OUT" == *"sudo dnf install --repo=fedora --repo=updates waybar"* && "$OUT" == *"nerd-fonts/releases"* ]]'
+run '' 'pkg_hint cliphist'
+check "cliphist z oficjalnego repo Fedory (0.7.0 w F44/F45), nie z COPR" \
+    '[[ "$OUT" == *"sudo dnf install --repo=fedora --repo=updates cliphist"* && "$OUT" != *"copr"* ]]'
 reset_state; echo "hyprland 0.57.2" > "$STATE/rpm-db"
 run '' 'pkg_version hyprland; echo "rc=$?"'
 check "pkg_version Fedora: rpm %{VERSION} 0.57.2 → 0" '[[ "$OUT" == *"0.57.2"*"rc=0"* ]] && has_call "rpm -q --qf %{VERSION}\\n hyprland"'

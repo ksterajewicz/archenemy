@@ -15,7 +15,8 @@
 #   min_version   najniższa sprawdzona wersja (porównanie sort -V) albo „-”
 #   status        fedora=<s>;nixos=<s>, s: ok | manual | unavailable | system-managed
 #   source_url    dowód źródła/nazwy (mdapi Fedory, COPR, producent, poradnik) — odczyt 2026-11-17
-# Weryfikacja nazw: Fedora 43/44/45 przez mdapi.fedoraproject.org, COPR nett00n/hyprland przez repodata,
+# Weryfikacja nazw: Fedora 44/45 przez mdapi.fedoraproject.org (wszystkie nazwy ze źródłem fedora: odczyt
+# 2026-12-15; F43 ma EOL od 2026-12-02 i nie jest wspierana), COPR nett00n/hyprland przez repodata,
 # nixpkgs nixos-26.05 @ f6840765 i nixos-unstable @ d5cc6833 (raport D3). Hyprland w nixos-26.05 to 0.55.4 < 0.56.
 # id	arch_name	arch_source	fedora_names	fedora_source	nix_attr	check	min_version	status	source_url
 # ── requirements-pacman.txt ──
@@ -30,7 +31,7 @@ fastfetch	fastfetch	pacman	fastfetch	fedora	fastfetch	cmd:fastfetch	-	fedora=ok;
 neovim	neovim	pacman	neovim	fedora	neovim	cmd:nvim	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/neovim
 mako	mako	pacman	mako	fedora	mako	cmd:mako	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/mako
 thunar	thunar	pacman	Thunar	fedora	thunar	cmd:thunar	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/Thunar
-cliphist	cliphist	pacman	cliphist	copr:nett00n/hyprland	cliphist	cmd:cliphist	-	fedora=ok;nixos=ok	https://copr-be.cloud.fedoraproject.org/results/nett00n/hyprland/
+cliphist	cliphist	pacman	cliphist	fedora	cliphist	cmd:cliphist	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/cliphist
 wl-clipboard	wl-clipboard	pacman	wl-clipboard	fedora	wl-clipboard	cmd:wl-copy	-	fedora=ok;nixos=ok	https://mdapi.fedoraproject.org/f44/pkg/wl-clipboard
 hyprshot	hyprshot	pacman	hyprshot	copr:nett00n/hyprland	hyprshot	cmd:hyprshot	-	fedora=ok;nixos=ok	https://copr-be.cloud.fedoraproject.org/results/nett00n/hyprland/
 pipewire-pulse	pipewire-pulse	pacman	pipewire-pulseaudio	fedora	services.pipewire.pulse.enable	cmd:pipewire-pulse	-	fedora=ok;nixos=system-managed	https://mdapi.fedoraproject.org/f44/pkg/pipewire-pulseaudio
