@@ -1055,6 +1055,9 @@ so these rules are tested, not just conventions:
   (they build an unreviewed HEAD); a pacman name must be in the official
   repos, an AUR name in the AUR and not in the official repos
   (`bash tests/packages-exist.sh`, one AUR RPC request; offline → `skip`).
+  On Fedora, `bash tests/fedora-repos.sh` checks the RPM names of
+  `packages/platform-map.tsv` against the repos `fedora`/`updates` and the
+  enabled COPR (`dnf repoquery`, read-only; not Fedora → `skip`).
   Step [5] counts a package as installed only under its own name
   (`pacman -Qq <name>` must print that name), never through a provider such
   as `swayosd-git` (`bash tests/install-requirements.sh`).
