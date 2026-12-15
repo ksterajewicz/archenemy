@@ -115,3 +115,98 @@ jobs:
         run: |
           make -C src/flux-wall
           test -x src/flux-wall/build/flux-wall
+
+  # NixOS (E2b, decyzja 2026-11-18 „D”: NixOS testuje wyłącznie ten job, nic
+  # na VPS). Obraz nixos/nix to Nix bez FHS: jest tylko /bin/sh i /usr/bin/env,
+  # nie ma /bin/bash, /usr/bin/bash, sed, awk ani python3 (docker.nix w
+  # NixOS/nix), więc pakiety startują przez shebang `#!/usr/bin/env bash` jak
+  # na NixOS. To nie jest pełny NixOS: brak /etc/os-release, systemd jako PID 1
+  # i home-managera. Te same zasady co wyżej: bez akcji zewnętrznych (akcje JS
+  # i tak nie ruszą bez FHS), kod i nixpkgs przez zwykły git z weryfikacją SHA,
+  # uprawnienia tylko do odczytu.
+  # pinned = NIXPKGS_REV z nix/generate-packages.sh (rewizja, na której
+  # sprawdzono nazwy; blokuje); nixos-unstable tylko informacyjnie
+  # (continue-on-error) — sygnał zmian nazw przed przesunięciem przypięcia.
+  # Sprawdza: atrybuty nix/packages.nix (= wiersze nixos=ok mapy + dodatki
+  # generatora) w prawdziwym nixpkgs (tests/nixpkgs-attrs.sh, STRICT) i pakiety,
+  # które mają sens bez FHS. NIE sprawdza: buildu pakietów, opcji NixOS
+  # (programs.*, services.*), sesji Hyprlanda, instalatora na żywym NixOS.
+  nixos-tests:
+    name: nixos-${{ matrix.nixpkgs }}
+    runs-on: ubuntu-24.04
+    container: nixos/nix:latest
+    timeout-minutes: 40
+    continue-on-error: ${{ matrix.nixpkgs == 'nixos-unstable' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        nixpkgs: ['pinned', 'nixos-unstable']
+    steps:
+      - name: Confirm the image has no FHS bash
+        # Bez tego job dowodziłby mniej, niż obiecuje (shebangi bez /bin/bash).
+        run: |
+          nix --version
+          for p in /bin/bash /usr/bin/bash; do
+            if [ -e "$p" ]; then echo "$p exists: the image is not FHS-free any more"; exit 1; fi
+          done
+          test -x /usr/bin/env
+      - name: Check out the tested commit
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          git init -q src
+          git -C src remote add origin "$REPO_URL"
+          git -C src fetch -q --depth 1 origin "$SHA"
+          git -C src checkout -q --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$SHA"
+      - name: Fetch nixpkgs
+        # Przypięta rewizja: pobranie po SHA i porównanie (git sam weryfikuje
+        # treść). Gałąź nixos-unstable: to, na co dziś wskazuje.
+        env:
+          WHICH: ${{ matrix.nixpkgs }}
+        run: |
+          if [ "$WHICH" = pinned ]; then
+            REF="$(grep -m1 -E '^NIXPKGS_REV="[0-9a-f]{40}"$' src/nix/generate-packages.sh | cut -d'"' -f2)"
+          else
+            REF="$WHICH"
+          fi
+          test -n "$REF"
+          git init -q nixpkgs
+          git -C nixpkgs remote add origin https://github.com/NixOS/nixpkgs.git
+          git -C nixpkgs fetch -q --depth 1 origin "$REF"
+          git -C nixpkgs checkout -q --detach FETCH_HEAD
+          if [ "$WHICH" = pinned ]; then test "$(git -C nixpkgs rev-parse HEAD)" = "$REF"; fi
+          git -C nixpkgs log -1 --format='nixpkgs %H (%cs)'
+      - name: Install test tools from that nixpkgs
+        # Obraz ma bash, coreutils, grep, findutils, which, git i curl; reszty
+        # nie. Każdy pakiet osobno do PATH (GITHUB_PATH), bez profilu Nix,
+        # więc bez kolizji plików między pakietami (np. kill w procps
+        # i util-linux). Binaria z cache.nixos.org, nic się nie kompiluje.
+        run: |
+          nix-build --no-out-link --expr 'let p = import ./nixpkgs { }; in map p.lib.getBin (with p; [ python3 gnused gawk diffutils util-linux procps socat ])' > tools.txt
+          cat tools.txt
+          while read -r out; do echo "$out/bin" >> "$GITHUB_PATH"; done < tools.txt
+      - name: Show the test tools
+        run: |
+          for c in bash sed awk cmp diff python3 flock unshare pgrep socat git nix-instantiate; do
+            printf '%s: ' "$c"; command -v "$c" || { echo missing; exit 1; }
+          done
+      - name: Suites that make sense without FHS, started through their shebang
+        # ./tests/… = `#!/usr/bin/env bash` bez /bin/bash. Pozostałe pakiety
+        # run-all.sh zakładają /usr/bin i /usr/share — biegną w jobach Archa
+        # i Fedory. Czego te cztery bez FHS nie sprawdzą, wypisują jako skip.
+        working-directory: src
+        run: |
+          rc=0
+          for t in nix-packages nix-paths hm-conflict repo-hygiene; do
+            echo "== tests/$t.sh"
+            ./tests/$t.sh || rc=1
+          done
+          exit "$rc"
+      - name: nixpkgs attributes of nix/packages.nix
+        # STRICT: brak nix, python3 albo drzewa nixpkgs to porażka, nie skip.
+        env:
+          ARCHENEMY_NIXPKGS_STRICT: '1'
+        run: |
+          ARCHENEMY_NIXPKGS="$PWD/nixpkgs" ./src/tests/nixpkgs-attrs.sh

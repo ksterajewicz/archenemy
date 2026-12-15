@@ -109,7 +109,7 @@ render() {
 #
 # archenemy packages for NixOS / home-manager — EXPERIMENTAL.
 # Names checked against nixpkgs ${NIXPKGS_REV} (${NIXPKGS_DATE});
-# not evaluated yet (planned in CI, see README "NixOS").
+# evaluated (not built) against it in CI: tests/nixpkgs-attrs.sh, see README "NixOS".
 #
 # This is only a package list. It does NOT enable Hyprland, the portal, PAM for
 # hyprlock, audio (PipeWire), NetworkManager, Bluetooth or any other service:
