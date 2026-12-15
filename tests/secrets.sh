@@ -42,8 +42,14 @@ export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 
 echo "== autotest: repo z fałszywym kluczem"
 F="$T/fake"; git init -q "$F"
-printf '%s\n' "-----BEGIN ""OPENSSH PRIVATE KEY-----" "b3BlbnNzaC1rZXktdjEAAAAA" "-----END ""OPENSSH PRIVATE KEY-----" > "$F/id_test"
-printf 'token=%s%s\n' "ghp_" "abcdefghijklmnopqrstuvwxyz0123456789" > "$F/conf"
+# Atrapa musi przejść filtry domyślnej konfiguracji gitleaks (sprawdzone na 8.30.1):
+# reguła private-key wymaga co najmniej 64 znaków między nagłówkiem a stopką, a globalne
+# stopword „abcdefghijklmnopqrstuvwxyz” wycisza token z kolejnymi literami alfabetu.
+# Token = 36 znaków skrótu sha256 (wysoka entropia, w pliku nie ma żadnego literału).
+fake_body="$(printf 'b3BlbnNzaC1rZXktdjEAAAAA%.0s' 1 2 3)"
+fake_token="$(printf '%s' archenemy-secrets-selftest | sha256sum | cut -c1-36)"
+printf '%s\n' "-----BEGIN ""OPENSSH PRIVATE KEY-----" "$fake_body" "-----END ""OPENSSH PRIVATE KEY-----" > "$F/id_test"
+printf 'token=%s%s\n' "ghp_" "$fake_token" > "$F/conf"
 # Pancerny klucz PGP ma w nagłówku „BLOCK” (R1 C4); publiczny nie jest sekretem.
 printf '%s\n' "-----BEGIN ""PGP PRIVATE KEY BLOCK-----" "TESTnotakey" "-----END ""PGP PRIVATE KEY BLOCK-----" > "$F/key_test.asc"
 printf '%s\n' "-----BEGIN ""PGP PUBLIC KEY BLOCK-----" "TESTnotakey" "-----END ""PGP PUBLIC KEY BLOCK-----" > "$F/pub_test.asc"
