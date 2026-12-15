@@ -42,7 +42,9 @@ are outside the supervisor's process group.
 
 On failure, the runner prints the exit code and the last 200 lines, and retains
 **all** stdout/stderr in a private `/tmp/archenemy-run-all-*` directory. It prints
-the `.log` and `.rc` paths. Successful runs remove this directory. Shell suites
+the `.log` and `.rc` paths. The run ends with a summary of every failing suite
+and its `✗` lines, followed by `NIEZIELONE: <suites>` as the last line.
+Successful runs remove this directory. Shell suites
 also retain a fixture-local watchdog failure marker so assertions on partial
 output cannot silently pass after their harness timeout.
 

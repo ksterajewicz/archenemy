@@ -12,6 +12,7 @@
 #   Po limicie pakiet i jego procesy potomne dostają SIGTERM, po 10 s SIGKILL,
 #   a wynik to „✗ <pakiet> — timeout pakietu” (nie dowód zawieszenia).
 #   Pakiet dostaje stdin z /dev/null; pełne logi porażek zostają w mktemp.
+#   Na końcu biegu: niezielone pakiety z ich liniami ✗, ostatnia linia NIEZIELONE.
 #   Ctrl+C, SIGTERM albo zamknięcie terminala (SIGHUP) przerywa cały bieg
 #   razem z bieżącym pakietem.
 #   Pakiet z kodem 0 to ✓, także gdy coś pominął (semantyka pominięć: T2).
@@ -55,6 +56,7 @@ interrupted() {
 trap interrupted INT TERM HUP
 echo "ZABEZPIECZENIE: RUN_ALL_TIMEOUT=$LIMIT s; ARCHENEMY_TEST_TIME_SCALE=$ARCHENEMY_TEST_TIME_SCALE (jawny RUN_ALL_TIMEOUT bez mnożenia)"
 failed=()
+declare -A verdict=()   # pakiet → jego wiersz ✗ (do podsumowania na końcu)
 for t in "$DIR"/*.sh; do
     name="$(basename "$t")"
     [[ "$name" == run-all.sh ]] && continue
@@ -79,10 +81,11 @@ for t in "$DIR"/*.sh; do
     else
         keep_logs=1
         if [[ -f "$marker" ]]; then
-            echo "✗ $name — timeout pakietu: przekroczono $LIMIT s (RUN_ALL_TIMEOUT); kod $rc"
+            verdict[$name]="✗ $name — timeout pakietu: przekroczono $LIMIT s (RUN_ALL_TIMEOUT); kod $rc"
         else
-            echo "✗ $name — kod $rc (bez przekroczenia RUN_ALL_TIMEOUT)"
+            verdict[$name]="✗ $name — kod $rc (bez przekroczenia RUN_ALL_TIMEOUT)"
         fi
+        echo "${verdict[$name]}"
         echo "    pełne wyjście: $LOG; kod wyjścia: $LOG_DIR/$name.rc"
         echo "    ostatnie 200 linii:"
         tail -n 200 "$LOG" | sed 's/^/      /'
@@ -91,5 +94,25 @@ for t in "$DIR"/*.sh; do
 done
 name=""
 echo ""
-if ((${#failed[@]})); then echo "NIEZIELONE: ${failed[*]}"; exit 1; fi
+# Podsumowanie na samym końcu: w CI widać zwykle tylko końcówkę logu, a 200
+# linii na pakiet wyżej przewija się poza nią. Każdy niezielony pakiet: wiersz
+# wyniku i jego linie z „✗” (najwyżej SUMMARY_MAX), a bez nich ostatnie linie.
+# NIEZIELONE zostaje ostatnią linią biegu.
+if ((${#failed[@]})); then
+    SUMMARY_MAX=30
+    echo "== Niezielone pakiety (linie ✗ z ich wyjścia)"
+    for f in "${failed[@]}"; do
+        echo "${verdict[$f]}"
+        mapfile -t xs < <(grep -E '^[[:space:]]*✗' "$LOG_DIR/$f.log")
+        if ((${#xs[@]})); then
+            printf '    %s\n' "${xs[@]:0:SUMMARY_MAX}" | sed -E 's/^    [[:space:]]+/    /'
+            ((${#xs[@]} > SUMMARY_MAX)) && echo "    … jeszcze $((${#xs[@]} - SUMMARY_MAX)) linii ✗ w $LOG_DIR/$f.log"
+        else
+            echo "    (brak linii ✗; ostatnie 5 linii wyjścia:)"
+            tail -n 5 "$LOG_DIR/$f.log" | sed 's/^/      /'
+        fi
+    done
+    echo "NIEZIELONE: ${failed[*]}"
+    exit 1
+fi
 echo "Wszystkie pakiety zielone."

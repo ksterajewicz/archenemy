@@ -1152,8 +1152,9 @@ on a real machine. Verification has three levels:
    limit) and is then killed and reported as a suite timeout ("timeout
    pakietu", not "hung"), so a suite must not wait for input (its stdin is
    `/dev/null`). A failing suite's full log and `.rc` stay in
-   `/tmp/archenemy-run-all-*` (paths printed with the last 200 lines) — read
-   the full log before guessing. Harness watchdogs and readiness waits in a
+   `/tmp/archenemy-run-all-*` (paths printed with the last 200 lines); the run
+   ends with every failing suite's `✗` lines and a final `NIEZIELONE:` line, so
+   the tail of a CI log names the cause — read the full log before guessing. Harness watchdogs and readiness waits in a
    suite go through `tests/lib/timing.sh` (`test_timeout <base s> …`, then
    `test_timing_init "$T"` and `test_timing_ok` in the result line) or
    `tests/lib/test_timing.py` (`seconds()`, `wait_until`, `Lines`), scaled by

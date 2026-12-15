@@ -229,6 +229,12 @@ check "pominięcie z kodem 0 nadal ✓ (semantyka T2 bez zmian)" '[[ "$out" == *
 check "czerwony pakiet: ✗ bez „zawieszony”, z jego ✗"      'grep -q "✗ d-red.sh — kod 1" <<< "$out" && [[ "$out" == *"✗ coś nie tak"* ]]'
 check "ignorujący SIGTERM: timeout pakietu i SIGKILL"    '[[ "$out" == *"✗ e-stubborn.sh — timeout pakietu"* ]] && ! alive "$PIDS/e-stubborn.pid" && ! alive "$PIDS/e-grandchild.pid"'
 check "podsumowanie wymienia trzy niezielone"              '[[ "$out" == *"NIEZIELONE: b-hang.sh d-red.sh e-stubborn.sh"* ]]'
+# Końcówka logu CI musi wystarczyć do nazwania przyczyny: blok po ostatnim
+# pakiecie powtarza wiersz ✗ każdego niezielonego i jego linie ✗.
+summary="${out##*== Niezielone pakiety}"
+check "podsumowanie na końcu: ✗ pakietu i jego linie ✗"   '[[ "$out" == *"== Niezielone pakiety"* && "$summary" == *"✗ d-red.sh — kod 1"*"    ✗ coś nie tak"* ]]'
+check "podsumowanie na końcu: bez linii ✗ ostatnie linie"  '[[ "$summary" == *"✗ b-hang.sh — timeout pakietu"*"ZAWIESZONY-TUTAJ"* && "$summary" != *"a-green.sh"* ]]'
+check "NIEZIELONE to ostatnia linia biegu"                 '[[ "$(tail -n 1 <<< "$out")" == "NIEZIELONE: b-hang.sh d-red.sh e-stubborn.sh" ]]'
 check "każdy pakiet uruchomiony raz, po kolei"             '[[ "$(tr "\n" " " < "$RAN")" == "a-green b-hang c-skip d-red e-stubborn " ]]'
 
 echo "== B: wartość RUN_ALL_TIMEOUT, kod 124 i SIGINT w pakiecie"
