@@ -107,7 +107,7 @@ printf 'ID=fedora\nVERSION_ID=44\n' > "$T/os-release-fedora"
 printf 'ID=nixos\nVERSION_ID=26.05\n' > "$T/os-release-nixos"
 ARCHENEMY_OS_RELEASE="$T/os-release-fedora" ARCHENEMY_OSTREE_MARKER="$T/none" run_inst 'n\n'
 check "[2] Fedora, COPR bez zgody → Exiting., kod 0, nic nie włączone" '[[ $rc -eq 0 && "$out" == *"COPR nett00n/hyprland"* && "$out" == *"Exiting."* && "$(grep -vx -- -k "$T/sudo.log" 2>/dev/null)" == "" ]]'
-check "[2] Fedora: komunikat — w repo Fedory nie ma Hyprlanda (nie „starszy”)" '[[ "$out" == *"Fedora'"'"'s repositories have no Hyprland package"* && "$out" != *"older than"* ]]'
+check "[2] Fedora: komunikat — w repo Fedory nie ma Hyprlanda, a nie że jest starszy" '[[ "$out" == *"Fedora'"'"'s repositories have no Hyprland package"* && "$out" != *"older than"* ]]'
 ARCHENEMY_OS_RELEASE="$T/os-release-fedora" ARCHENEMY_OSTREE_MARKER="$T/none" run_inst 'y\n'
 check "[2] Fedora, COPR po y → copr enable + dnf install hyprland, bez pacmana" '[[ $rc -eq 0 && "$out" == *"Hyprland installed."* ]] && grep -qx "dnf copr enable nett00n/hyprland" "$T/sudo.log" && grep -qx "dnf install hyprland" "$T/sudo.log" && ! grep -q pacman "$T/sudo.log"'
 ARCHENEMY_OS_RELEASE="$T/os-release-nixos" run_inst 'y\n'
