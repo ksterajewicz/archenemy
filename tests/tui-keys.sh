@@ -80,7 +80,11 @@ A="$H/archenemy"; rm -rf "$A"; git init -q -b dev "$A"
 mkdir -p "$A/install"; printf '#!/usr/bin/env bash\necho INSTALL-RAN\n' > "$A/install/install.sh"; echo v1 > "$A/f"
 g "$A" add -A; g "$A" commit -m v1
 git -C "$A" remote add origin "$T/origin.git"; git -C "$A" push -q origin dev
-upd() { printf '%b' "$1" | HOME="$H" bash "$REPO/scripts/appbinds/update-archenemy.sh" 2>&1; }
+# Platforma jawnie (ID=arch): pytanie o install.sh pada tylko na Archu, Fedorze
+# i NixOS (pkg_route), więc z os-release hosta (np. Debian) test „y” był czerwony
+# niezależnie od kodu klawiszy.
+printf 'ID=arch\n' > "$T/os-release-arch"
+upd() { printf '%b' "$1" | HOME="$H" ARCHENEMY_TEST=1 ARCHENEMY_OS_RELEASE="$T/os-release-arch" bash "$REPO/scripts/appbinds/update-archenemy.sh" 2>&1; }
 # Pytanie o install.sh ma domyślne N (audyt bezpieczeństwa 2026-11-14, K4):
 # Enter i Esc nie uruchamiają instalatora, dopiero jawne „y”.
 out="$(upd '1\e\n')"
