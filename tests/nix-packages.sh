@@ -2,8 +2,8 @@
 # =============================================
 #   archenemy - tests/nix-packages.sh
 #   nix/packages.nix (D10, NixOS EKSPERYMENTALNE) BEZ nix — parser tekstowy
-#   tests/lib/nix_packages.py; `nix-instantiate --parse/--eval` i build
-#   dopiero w D11/D12 (README „NixOS”). Sprawdza:
+#   tests/lib/nix_packages.py; `nix-instantiate --parse/--eval` z prawdziwym
+#   nixpkgs robi tests/nixpkgs-attrs.sh (z nix, job CI NixOS). Sprawdza:
 #     - plik jest aktualny względem packages/platform-map.tsv
 #       (nix/generate-packages.sh --check) i generator jest deterministyczny;
 #     - składnia (zbalansowane nawiasy, kształt { pkgs }: { core fonts build

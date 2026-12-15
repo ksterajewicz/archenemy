@@ -790,7 +790,9 @@ Rules that follow directly from the table:
   the portal, PAM, audio and services stays a NixOS/home-manager option in
   README. Names are checked against the pinned nixpkgs revision in the
   generator (`NIXPKGS_REV`); without `nix` the test is a text parser
-  (`tests/lib/nix_packages.py`) — evaluation and build come with CI (D11/D12).
+  (`tests/lib/nix_packages.py`); with `nix` and a nixpkgs tree in
+  `ARCHENEMY_NIXPKGS`, `bash tests/nixpkgs-attrs.sh` evaluates every
+  attribute and the import of the file (no build).
   No own flake or home-manager module.
 - **No FHS paths on NixOS (D10).** A data file under `/usr/share` keeps its
   Arch path first and falls back to Nix profiles (`~/.nix-profile`,

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # =============================================
 #   archenemy - tests/lib/nix_packages.py
-#   Tekstowy parser i strażnik nix/packages.nix BEZ nix (D10): ewaluacja
-#   `nix-instantiate --parse/--eval` przychodzi dopiero w D11/D12.
+#   Tekstowy parser i strażnik nix/packages.nix BEZ nix (D10). Ewaluację
+#   z prawdziwym nixpkgs (`nix-instantiate --parse/--eval`) robi
+#   tests/nixpkgs-attrs.sh — tam, gdzie jest nix (job CI NixOS).
 #   Rozumie tylko kształt, który pisze nix/generate-packages.sh:
 #     { pkgs }: { core = [ pkgs.a … ]; fonts = [ … ]; build = [ … ];
 #                 optional = { "a" = pkgs.a; … }; }

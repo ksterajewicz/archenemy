@@ -683,6 +683,12 @@ archenemy/
 │                                     #   nix-packages.sh — nix/packages.nix without nix (text parser
 │                                     #   tests/lib/nix_packages.py): current vs the map, balanced syntax, only
 │                                     #   pkgs.<attr>, no options/"-"/duplicates, all 67 attrs, groups; mutations → ✗.
+│                                     #   nixpkgs-attrs.sh — with nix: every pkgs.<attr> of nix/packages.nix in a real
+│                                     #   nixpkgs tree (ARCHENEMY_NIXPKGS) exists, is a derivation and has a drvPath
+│                                     #   (tests/lib/nixpkgs-attrs.nix, unfree allowed, nothing built; alias → ✓ with a
+│                                     #   note), the file imports with its four groups, hyprland/hyprpaper ≥ min_version;
+│                                     #   mock nix-instantiate self-test first; no nix / no tree → "skip"
+│                                     #   (✗ with ARCHENEMY_NIXPKGS_STRICT=1 in the NixOS CI job).
 │                                     #   pkg.sh — install/lib/pkg.sh on fake os-release/sudo/pacman/yay/dnf/rpm/nix-*:
 │                                     #   Arch uses the old commands, Fedora exact RPM names without masking flags,
 │                                     #   COPR/Brave only after "y", NixOS never mutates, unsupported ID → refusal;

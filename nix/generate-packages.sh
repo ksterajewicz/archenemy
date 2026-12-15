@@ -24,7 +24,8 @@
 #     - deduplikacja: atrybut zostaje przy pierwszym wystąpieniu;
 #     - mapa to DANE: czytana `read`, nigdy eval/source; nieznana sekcja,
 #       atrybut z niedozwolonymi znakami albo ścieżka opcji = błąd (kod 2).
-#   Bez nix: ewaluacja i build listy są w D11/D12 (README „NixOS”).
+#   Bez nix. Ewaluacja listy z prawdziwym nixpkgs: tests/nixpkgs-attrs.sh
+#   (job CI NixOS); buildu listy nie robi nikt (README „NixOS”).
 # =============================================
 
 set -uo pipefail
