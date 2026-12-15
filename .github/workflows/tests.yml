@@ -35,3 +35,80 @@ jobs:
           test "$(git -C src rev-parse HEAD)" = "$SHA"
       - name: Run all suites
         run: bash src/tests/run-all.sh
+
+  # Prawdziwa Fedora (E2a, decyzja 2026-11-18 „D”: kontenery Fedory tylko
+  # tutaj, nic na VPS). Te same zasady co wyżej: bez akcji zewnętrznych, kod
+  # przez zwykły git. Wspierane wydania 44 i 45; rawhide tylko informacyjnie
+  # (continue-on-error — może się psuć bez naszej winy). Sprawdza userland
+  # Fedory (run-all.sh), nazwy z mapy w repozytoriach (fedora-repos.sh),
+  # prawdziwe `dnf install --repo=fedora --repo=updates` z install/lib/pkg.sh
+  # (DNF5, decyzja 2026-11-17 „A”) i budowę flux-walla na nagłówkach Fedory.
+  # NIE sprawdza: sesji Hyprlanda, GPU, SDDM/GRUB, dźwięku, Bluetootha, monitorów.
+  fedora-tests:
+    name: fedora-${{ matrix.release }}
+    runs-on: ubuntu-24.04
+    container: fedora:${{ matrix.release }}
+    timeout-minutes: 40
+    continue-on-error: ${{ matrix.release == 'rawhide' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['44', '45', 'rawhide']
+    steps:
+      - name: Install test tools
+        # Odpowiedniki listy z joba Archa; ShellCheck i python3 pod nazwami
+        # Fedory, tar jawnie (helper-gates.sh, update-archenemy.sh), sudo, bo
+        # pkg.sh woła `sudo dnf`, dnf5-plugins dla `dnf copr` i `config-manager`.
+        run: |
+          dnf -y install git bash coreutils util-linux procps-ng python3 lua socat \
+            ShellCheck curl diffutils findutils grep sed gawk which tar sudo dnf5-plugins
+          dnf --version
+      - name: Check out the tested commit
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          git init -q src
+          git -C src remote add origin "$REPO_URL"
+          git -C src fetch -q --depth 1 origin "$SHA"
+          git -C src checkout -q --detach FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$SHA"
+      - name: Run all suites
+        run: bash src/tests/run-all.sh
+      - name: Package names in Fedora repositories and the COPR
+        # STRICT: w CI brak sprawdzenia (nie Fedora, COPR wyłączony, błąd dnf)
+        # to porażka, nie skip. COPR włącza job, nie test.
+        env:
+          ARCHENEMY_FEDORA_REPOS_STRICT: '1'
+        run: |
+          dnf -y copr enable nett00n/hyprland
+          bash src/tests/fedora-repos.sh
+      - name: Install required packages with the installer's dnf command
+        # pkg_install z install/lib/pkg.sh, dokładnie jak instalator [5]:
+        # `sudo dnf install --repo=fedora --repo=updates <nazwy>` bez -y (dnf
+        # pyta sam), więc assumeyes w konfiguracji DNF5 kontenera. COPR i Brave
+        # wymagają zgody [y/N] (pkg_install_extra) — tu ich nie instalujemy.
+        # Sukces = odczytany stan: każdy wymagany id ze źródłem fedora w rpm.
+        shell: bash
+        run: |
+          # shell: bash = `bash -eo pipefail`; kod 3 z pkg_install jest spodziewany.
+          set +e -uo pipefail
+          dnf config-manager setopt assumeyes=True
+          cd src || exit 1
+          source install/lib/pkg.sh || exit 1
+          mapfile -t ids < <(sed -e 's/[[:space:]].*//' -e '/^#/d' -e '/^$/d' \
+            packages/requirements-pacman.txt packages/requirements-aur.txt)
+          pkg_install "${ids[@]}"; rc=$?
+          echo "pkg_install exit code: $rc; not from the fedora repos (COPR, Brave, manual): ${PKG_SKIPPED[*]}"
+          # 0 = wszystko, 3 = część pominięta (spodziewane); inne = porażka.
+          [[ $rc == 0 || $rc == 3 ]] || exit 1
+          bad=0
+          for id in "${ids[@]}"; do
+            pkg_installable "$id" || continue
+            if pkg_installed "$id"; then echo "✓ $id"; else echo "✗ $id — not installed"; bad=1; fi
+          done
+          exit "$bad"
+      - name: Build flux-wall on Fedora headers
+        run: |
+          make -C src/flux-wall
+          test -x src/flux-wall/build/flux-wall

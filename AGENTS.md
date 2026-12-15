@@ -1113,8 +1113,12 @@ so these rules are tested, not just conventions:
 ## Testing — what "CI" means here
 
 CI (`.github/workflows/tests.yml`) runs `bash tests/run-all.sh` in an
-`archlinux` container on pushes to `dev`/`main` and on pull requests, with
-read-only permissions and no third-party actions. It only complements the
+`archlinux` container and in `fedora:44`/`fedora:45` (plus `fedora:rawhide`,
+`continue-on-error`) on pushes to `dev`/`main` and on pull requests, with
+read-only permissions and no third-party actions. The Fedora jobs also run
+`tests/fedora-repos.sh` (`ARCHENEMY_FEDORA_REPOS_STRICT=1`, COPR enabled),
+`pkg_install` of the required `fedora`-source packages (real
+`dnf install --repo=fedora --repo=updates`) and `make -C src/flux-wall`. It only complements the
 levels below: installation, sudo, Hyprland and hardware are still checked
 on a real machine. Verification has three levels:
 
