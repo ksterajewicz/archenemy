@@ -341,17 +341,45 @@ check "[11] sudo -k po ostatnim sudo, reload ok" '[[ "$(grep "^sudo" "$T/log.1" 
 check "machine-layer-check.sh: warstwa maszynowa spójna" 'bash "$A/scripts/hypr/machine-layer-check.sh" --quiet </dev/null >/dev/null 2>&1'
 # Config rice'a z ~/.config/hypr wykonany na atrapie hl: każdy require musi
 # trafić w istniejący plik (atrapa require NIE wybacza braku) i dać się wykonać.
+# hl.get_monitors() zwraca monitory z tej samej atrapy hyprctl, którą widział
+# instalator (id, złącze, opis EDID): tablet.lua wybiera z nich ekran już przy
+# wczytaniu, a proxy w miejscu listy kończyło się porównaniem dwóch tabel
+# (tablet.lua:28, „attempt to compare two table values”). hl.config zapisuje
+# input.tablet.output, żeby sprawdzić sam wybór, nie tylko brak błędu.
 if [[ -n "$LUA" ]]; then
+    "$MOCK_HYPRCTL" monitors | awk '
+        /^Monitor / { name = $2; id = $4; sub(/\):$/, "", id) }
+        /^\tdescription: / { d = $0; sub(/^\tdescription: /, "", d); print id "\t" name "\t" d }' > "$T/monitors.tsv"
     cat > "$T/hl.lua" <<'EOF'
 local function proxy()
     return setmetatable({}, { __index = function() return proxy() end, __call = function() return proxy() end })
 end
+local monitors = {}
+for line in io.lines(arg[2]) do
+    local id, name, description = line:match("^(%d+)\t([^\t]+)\t(.*)$")
+    monitors[#monitors + 1] = { id = tonumber(id), name = name, description = description }
+end
+assert(#monitors > 0, "atrapa: hyprctl monitors nie dał żadnego monitora")
+local tablet_output
 hl = proxy()
+rawset(hl, "get_monitors", function() return monitors end)
+rawset(hl, "config", function(t)
+    local input = type(t) == "table" and rawget(t, "input")
+    if type(input) == "table" and type(input.tablet) == "table" and input.tablet.output ~= nil then
+        tablet_output = input.tablet.output
+    end
+end)
 require = function(path) assert(io.open(path, "r"), "brak pliku: " .. path):close(); dofile(path) end
 dofile(arg[1])
+local out = assert(io.open(arg[3], "w"))
+out:write(tostring(tablet_output))
+out:close()
 EOF
-    lua_err="$("$LUA" "$T/hl.lua" "$HOME/.config/hypr/hyprland.lua" 2>&1)"
-    check "hyprland.lua rice'a wykonuje się z wygenerowanymi plikami${lua_err:+: ${lua_err##*$'\n'}}" '[[ -z "$lua_err" ]]'
+    lua_err="$("$LUA" "$T/hl.lua" "$HOME/.config/hypr/hyprland.lua" "$T/monitors.tsv" "$T/tablet-output" 2>&1)"
+    # Pierwsza linia błędu to „lua: plik:linia: treść”; ostatnia to dno śladu („[C]: in ?”).
+    check "hyprland.lua rice'a wykonuje się z wygenerowanymi plikami${lua_err:+: ${lua_err%%$'\n'*}}" '[[ -z "$lua_err" ]]'
+    # Bez data/tablet-output.dat wygrywa pierwszy ekran zewnętrzny (najniższe id).
+    check "tablet.lua: input.tablet.output = ekran zewnętrzny HDMI-A-3" '[[ -f "$T/tablet-output" && "$(<"$T/tablet-output")" == HDMI-A-3 ]]'
 else
     echo "  - pominięte: brak lua5.4 (wykonanie hyprland.lua)"
 fi
