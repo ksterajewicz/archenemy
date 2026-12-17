@@ -1122,7 +1122,11 @@ CI (`.github/workflows/tests.yml`) runs `bash tests/run-all.sh` in an
 read-only permissions and no third-party actions. The Fedora jobs also run
 `tests/fedora-repos.sh` (`ARCHENEMY_FEDORA_REPOS_STRICT=1`, COPR enabled),
 `pkg_install` of the required `fedora`-source packages (real
-`dnf install --repo=fedora --repo=updates`) and `make -C src/flux-wall`.
+`dnf install --repo=fedora --repo=updates`) and `make -C src/src/flux-wall`
+(every job clones into `./src`, so repo paths in a step start with `src/`
+from the workspace and are plain after `cd src` or with
+`working-directory: src`; `bash tests/ci-workflow-paths.sh` checks every
+path; a failed build prints a public `::error::` annotation).
 Two NixOS jobs (`nixos/nix`, no `/bin/bash`; nixpkgs pinned to
 `NIXPKGS_REV` and nixos-unstable, the latter `continue-on-error`) run
 `tests/nixpkgs-attrs.sh` (`ARCHENEMY_NIXPKGS_STRICT=1`) and the suites that

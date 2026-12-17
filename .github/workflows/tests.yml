@@ -112,9 +112,32 @@ jobs:
           done
           exit "$bad"
       - name: Build flux-wall on Fedora headers
+        # Klon leży w ./src (git init -q src), a flux-wall w src/ repo, więc
+        # ścieżka od workspace to src/src/flux-wall (do 2026-12-17 było
+        # src/flux-wall: „make: *** src/flux-wall: No such file or directory”).
+        # Pilnuje tests/ci-workflow-paths.sh. Przy błędzie adnotacja ::error::
+        # z ostatnimi liniami błędu — adnotacje są publiczne, log wymaga logowania.
+        shell: bash
         run: |
-          make -C src/flux-wall
-          test -x src/flux-wall/build/flux-wall
+          # shell: bash = `bash -eo pipefail`; bez +e nieudany make kończy krok
+          # przed adnotacją (jak w kroku pkg_install wyżej).
+          set +e -uo pipefail
+          FW=src/src/flux-wall
+          make -C "$FW" 2>&1 | tee flux-wall-build.log
+          rc=${PIPESTATUS[0]}
+          if [[ $rc == 0 && ! -x $FW/build/flux-wall ]]; then
+            echo "make exited 0 but $FW/build/flux-wall is not an executable" >> flux-wall-build.log
+            rc=1
+          fi
+          if [[ $rc != 0 ]]; then
+            # Linie błędu (gcc, ld, wayland-scanner, make); bez nich ostatnie linie logu.
+            msg="$(grep -E 'error|Error|\*\*\*|No such file|undefined reference' flux-wall-build.log | tail -n 8)"
+            [[ -n $msg ]] || msg="$(tail -n 8 flux-wall-build.log)"
+            # Kodowanie danych komendy workflow: %, CR i LF.
+            msg="${msg//'%'/%25}"; msg="${msg//$'\r'/%0D}"; msg="${msg//$'\n'/%0A}"
+            echo "::error title=flux-wall build failed (exit $rc)::$msg"
+            exit 1
+          fi
 
   # NixOS (E2b, decyzja 2026-11-18 „D”: NixOS testuje wyłącznie ten job, nic
   # na VPS). Obraz nixos/nix to Nix bez FHS: jest tylko /bin/sh i /usr/bin/env,
