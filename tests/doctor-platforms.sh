@@ -39,7 +39,7 @@ T="$(mktemp -d)" && [[ -n "$T" && -d "$T" && "$T" != / ]] || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 test_environment_init "$T" || exit 1
 export DOCTOR_SOURCE="$REPO" DOCTOR_TEST_TREE="$T"
-python - <<'PY'
+python3 - <<'PY'
 import hashlib
 import os
 from pathlib import Path

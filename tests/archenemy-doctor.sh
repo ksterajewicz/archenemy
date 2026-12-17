@@ -12,7 +12,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 test_environment_init "$T"
 export DOCTOR_SOURCE="$REPO" DOCTOR_TEST_TREE="$T"
-python - <<'PY'
+python3 - <<'PY'
 import hashlib
 import os
 from pathlib import Path
@@ -30,6 +30,8 @@ home = Path(os.environ['HOME'])
 repo = home / 'archenemy'
 bin_dir = root / 'bin'
 bin_dir.mkdir()
+# Produkt woła `python` (Arch/Fedora); host testów może mieć tylko python3.
+(bin_dir / 'python').symlink_to(sys.executable)
 for name in ['scripts/archenemy-doctor.sh', 'scripts/appbinds/appbinds.sh',
              'scripts/hypr/machine-layer-check.sh', 'scripts/hypr/lib/monitor-id.sh',
              'scripts/wallpapers/flux-wall.sh']:
@@ -158,7 +160,6 @@ env['DOCTOR_BRANCH'] = 'fix/SERIAL-EDID-PRIVATE-123'
 assert 'Branch: [custom branch withheld]' in check('branch-privacy')
 env.pop('DOCTOR_BRANCH')
 # Kontrolowana ścieżka bez pacmana, niezależnie od pakietów hosta.
-(bin_dir / 'python').symlink_to(sys.executable)
 (bin_dir / 'bash').symlink_to(shutil.which('bash'))
 (bin_dir / 'pacman').rename(bin_dir / 'pacman.disabled')
 old_path = env['PATH']

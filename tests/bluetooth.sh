@@ -29,7 +29,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/lib/timing.sh
 source "$REPO/tests/lib/timing.sh"
 export REPO
-python - <<'PY'
+python3 - <<'PY'
 import json
 import os
 from pathlib import Path
@@ -49,6 +49,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ['scripts/waybar', 'install', 'data', 'bin', 'home', 'config', 'cache', 'state-home', 'runtime']:
         (root / name).mkdir(parents=True)
     (root / 'install/lib').mkdir()
+    # Produkt woła `python` (Arch/Fedora); host testów może mieć tylko python3.
+    (root / 'bin/python').symlink_to(sys.executable)
     (root / 'packages').mkdir()
     (root / 'scripts/lib').mkdir()
     for name in ['scripts/waybar/bluetooth.sh', 'install/bluetooth-installation.sh', 'install/lib/pkg.sh', 'packages/platform-map.tsv']:

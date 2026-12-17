@@ -1176,6 +1176,11 @@ on a real machine. Verification has three levels:
    so, never ✓). Write mocks with the Write tool, never nested heredocs in a
    shell command; `chmod` only regular files in a mock `bin` that also holds
    symlinks to real tools (`chmod` follows them into `/usr/bin`).
+   A suite's own Python driver runs as `python3 - <<'PY'`: a test host may
+   have only `python3` (Debian). Product scripts call `python` (Arch,
+   Fedora), so a suite that runs one puts `python` → `sys.executable` into
+   its mock `bin` before the first run instead of relying on the host's
+   `PATH`.
    The `*_REV` parity runs prove only what README "Verification" → "Known
    limits of the automated proof" lists; extend that list (or the parity) when
    a change touches a path no parity covers, never claim more.

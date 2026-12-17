@@ -142,7 +142,7 @@ fi
 
 # Rzeczywisty terminal: etykiety i wpisywane numery muszą wskazywać tę samą aplikację.
 : > "$DAT"
-if python - "$REPO/scripts/appbinds/autostart-picker.sh" "$DAT" <<'PYTEST'
+if python3 - "$REPO/scripts/appbinds/autostart-picker.sh" "$DAT" <<'PYTEST'
 import fcntl, os, pty, re, select, signal, struct, sys, termios, time
 pid, master = pty.fork()
 if pid == 0:

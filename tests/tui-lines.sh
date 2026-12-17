@@ -29,7 +29,7 @@ if tui_menu_lines 0 one </dev/null >/dev/null; then exit 1; fi
 echo 'Wynik: menu wierszowe — zielone'
 
 # PTY uruchamia rzeczywistą ścieżkę terminalową, także przy małym oknie.
-python - "$(dirname "${BASH_SOURCE[0]}")/../scripts/appbinds/lib/tui.sh" <<'PYTEST'
+python3 - "$(dirname "${BASH_SOURCE[0]}")/../scripts/appbinds/lib/tui.sh" <<'PYTEST'
 import os, pty, select, subprocess, sys, time
 lib = sys.argv[1]
 def run(code, keys):
