@@ -69,7 +69,7 @@ G_DND=$(printf '\xf3\xb0\x82\x9b')
 G_UNAVAILABLE=$(printf '\xf3\xb1\x8f\xa8')
 
 reset_mako() {   # reset_mako <tryb>... — świeży stan atrapy, mako działa
-    rm -f "$MOCK_MAKO"/*
+    rm -f "${MOCK_MAKO:?}"/*
     printf '%s\n' "$@" > "$MOCK_MAKO/modes"
     : > "$MOCK_MAKO/log"; : > "$MOCK_MAKO/pkill.log"; : > "$MOCK_MAKO/pgrep.log"
     touch "$MOCK_MAKO/running"

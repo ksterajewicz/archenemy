@@ -149,7 +149,7 @@ export RED='' GREEN='' YELLOW='' NC=''
 
 osr() { printf '%s\n' "$@" > "$T/os/os-release"; }
 reset_state() {
-    rm -f "$STATE"/*
+    rm -f "${STATE:?}"/*
     touch "$CALLS"
     unset MOCK_PACMAN_FAIL MOCK_YAY_RC MOCK_RPM_BROKEN MOCK_RPM_ALIAS MOCK_DNF_FAIL MOCK_DNF_REPO_RC MOCK_DNF_VERSION \
         MOCK_RPM_NOISE MOCK_RPM_RC MOCK_PACMAN_DB_BROKEN MOCK_USER_LOCALE LANGUAGE

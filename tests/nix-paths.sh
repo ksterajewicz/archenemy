@@ -72,7 +72,7 @@ rm -rf "$NIX/etc/profiles"
 check "/run/current-system/sw"                    '[[ "$(kl "$NIX" name pl)" == "Polish (system)" ]] && ! kl "$NIX" set xx 2>/dev/null'
 evdev "$HOME/.nix-profile/$XR" "Polish (home profile)"
 check "profil domowy wygrywa z systemowym"        '[[ "$(kl "$NIX" name pl)" == "Polish (home profile)" ]]'
-fresh; rm -rf "$NIX/run"; evdev "$NIX/xkbroot/rules/evdev.lst" "Polish (XKB_CONFIG_ROOT)"
+fresh; rm -rf "${NIX:?}/run"; evdev "$NIX/xkbroot/rules/evdev.lst" "Polish (XKB_CONFIG_ROOT)"
 check "\$XKB_CONFIG_ROOT/rules/evdev.lst"          '[[ "$(XKB_CONFIG_ROOT=/xkbroot kl "$NIX" name pl)" == "Polish (XKB_CONFIG_ROOT)" ]]'
 evdev "$T/own.lst" "Polish (own)"
 check "ARCHENEMY_XKB_RULES wygrywa"               '[[ "$(ARCHENEMY_XKB_RULES="$T/own.lst" XKB_CONFIG_ROOT=/xkbroot kl "$NIX" name pl)" == "Polish (own)" ]]'
