@@ -10,6 +10,7 @@
  * W ciszy: punkt w środku ekranu na podziałce.
  *
  * Uniformy: kontrakt flux-wall + accum/gain + audio_* (engine.h).
+ * Krawędzie: podziałka pionowa i pozioma, ślad z punktów 1 px — bez edge_cover (tests/flux-wall-edges.sh).
  */
 precision highp float;
 precision highp sampler2D;

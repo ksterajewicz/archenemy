@@ -90,6 +90,23 @@ vec3 palette_ramp(float f, float acc) {
     return mix(palette_bg, lit, clamp(f, 0.0, 1.0));
 }
 
+/* Krawędź bez schodków w trybie gładkim: krycie kształtu z odległości `d` od
+ * jego brzegu w PIKSELACH (> 0 = wewnątrz). Połowa krycia wypada dokładnie na
+ * dawnej twardej krawędzi, więc kształt się nie zmienia, a przejście ma 1 px.
+ * Bez nadpróbkowania i dodatkowych przebiegów. Raster (dither = 1) tego nie
+ * używa — ma twarde krawędzie. Kopia 1:1 w każdym shaderze z ukośnymi albo
+ * okrągłymi krawędziami (tests/flux-wall-edges.sh). */
+float edge_cover(float d) { return clamp(d + 0.5, 0.0, 1.0); }
+
+/* Warstwa trybu gładkiego: (ton, ton · akcent) — akcent wprost albo z progu `cut`
+ * (część LEVEL). Kolor palety jest liniowy w tej parze, więc warstwy miesza się
+ * jako vec2, a paletę liczy raz na piksel (layer_color). */
+vec2 tone_layer(float f, bool accent, float cut) {
+    f = min(f, 1.0);
+    return vec2(f, accent ? f : f * smoothstep(cut * LEVEL, (cut + ACC_SOFT) * LEVEL, f));
+}
+vec3 layer_color(vec2 t) { return palette_ramp(t.x, t.y / max(t.x, 1e-5)); }
+
 float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
@@ -113,10 +130,12 @@ void main() {
     int   bin  = int(min(floor(slot), 31.0));
     float within = fract(slot);
     float px_slot = (2.0 / resolution.y) / r * (32.0 / PI);   /* ile szczelin kątowych ma jeden piksel na tym promieniu */
+    float slot_px = r * resolution.y * (PI / 64.0);          /* odwrotność: ile pikseli ma szczelina */
 
     /* głębokość w jednostkach pierścieni: u = 0 przy kamerze (r = R0), rośnie w głąb */
     float u = log(R0 / r) / LN_STEP;
     float du_px = (2.0 / resolution.y) / (LN_STEP * r);      /* jednostek głębokości na piksel */
+    float px_du = LN_STEP * r * resolution.y * 0.5;          /* odwrotność: pikseli na jednostkę głębokości */
     /* bas rozpycha najbliższe pierścienie: piksel dalej od środka „widzi” bliższą obręcz */
     u += BASS_PULSE * audio_bass * clamp(1.0 - u / 3.0, 0.0, 1.0);
 
@@ -128,15 +147,20 @@ void main() {
 
     float f = 0.0;
     bool  accent = false;
+    float acc_cut = ACC_FROM - 0.15 * audio_high;    /* iskrzenie z wysokich obniża próg akcentu */
 
     /* 1. szprychy — siatka tunelu na granicach segmentów (≈1 px) */
     if (abs(within - 0.5) > 0.5 - 0.55 * px_slot && u > 0.0) f = SPOKE_F * LEVEL * v;
+    float f_spoke = SPOKE_F * LEVEL * v;
+    float c_spoke = u > 0.0 ? edge_cover((abs(within - 0.5) - 0.5) * slot_px + 0.55) : 0.0;
 
     /* 2. segmenty — ściana od obręczy pierścienia nb ku kamerze */
     float nb   = ceil(q);                            /* pierścień, którego ściana może tu sięgać */
     float dist = nb - q;                             /* 0 na obręczy, rośnie ku kamerze */
     float un   = nb + phase;                         /* głębokość obręczy tego pierścienia */
     float near_flash = clamp((2.2 - un) / 1.9, 0.0, 1.0);   /* uderzenie widać na najbliższych pierścieniach */
+    float f_seg = 0.0, c_seg = 0.0, c_tip = 0.0;
+    bool  a_seg = false;
     if (nb >= 0.0) {
         float g    = floor(s) - nb;                  /* tożsamość pierścienia (stała, gdy ucieka w głąb) */
         float lvl  = spectrum(bin);
@@ -144,35 +168,52 @@ void main() {
         lvl *= mix(1.0, hist, clamp(un - 0.25, 0.0, 1.0));   /* „teraz” → „wtedy” płynnie z głębokością */
         float w    = W_BASE + W_MAX * lvl;
         float fill = mix(1.0, FILL, clamp((r - 0.08) / 0.27, 0.0, 1.0));   /* w głębi segmenty zlewają się w obręcz */
-        if (abs(within - 0.5) < 0.5 * fill && dist < w) {
-            float t = dist / w;                      /* 0 przy obręczy, 1 na końcówce (ku kamerze) */
-            f = LEVEL * v * (0.45 + 0.55 * t) * (0.55 + 0.45 * lvl);
-            accent = t > 0.78 && lvl > ACCENT_LVL;
-        }
+        float t    = min(dist / w, 1.0);             /* 0 przy obręczy, 1 na końcówce (ku kamerze) */
+        f_seg = LEVEL * v * (0.45 + 0.55 * t) * (0.55 + 0.45 * lvl);
+        a_seg = t > 0.78 && lvl > ACCENT_LVL;
+        if (abs(within - 0.5) < 0.5 * fill && dist < w) { f = f_seg; accent = a_seg; }
+        /* bok segmentu: szczelina węższa niż piksel nie może zabrać więcej krycia, niż sama ma
+         * (w głębi fill = 1 i segmenty zlewają się bez szwu); koniec przy obręczy zakrywa obręcz */
+        c_seg = max(edge_cover((0.5 * fill - abs(within - 0.5)) * slot_px), 1.0 - (1.0 - fill) * slot_px)
+              * edge_cover((w - dist) * px_du);
+        c_tip = lvl > ACCENT_LVL ? edge_cover((dist - 0.78 * w) * px_du) : 0.0;   /* granica końcówki w akcencie */
     }
 
     /* 3. obręcze — zawsze, także w ciszy; minimum ~2 px grubości */
     float nr = floor(q + 0.5);
+    float d_hoop = nr >= 0.0 ? (max(HOOP_W, du_px) - abs(q - nr)) * px_du : -1.0;
+    float f_under = f;
     if (nr >= 0.0 && abs(q - nr) < max(HOOP_W, du_px)) {
         f = max(f, HOOP_F * LEVEL * v);
     }
 
     /* 4. uderzenie — rozbłysk najbliższych obręczy i ich ścian w akcencie */
-    if (f > 0.0 && audio_beat > 0.02) {
-        f += BEAT_F * LEVEL * audio_beat * near_flash;
-        accent = accent || (audio_beat * near_flash > 0.5);
+    float beat_f = 0.0;                              /* dodatek do tonu każdej warstwy */
+    bool  flash  = false;
+    if (audio_beat > 0.02) {
+        beat_f = BEAT_F * LEVEL * audio_beat * near_flash;
+        flash  = audio_beat * near_flash > 0.5;
     }
+    bool a_under = accent || flash;
+    if (f > 0.0 && audio_beat > 0.02) { f += beat_f; accent = a_under; }
+
+    /* tryb gładki: te same warstwy (szprycha → segment → obręcz) złożone kryciem krawędzi;
+     * szprycha bez rozbłysku ma najwyżej 0.16 + 0.55/2 LEVEL — zawsze pod progiem akcentu */
+    vec2 soft = (f_spoke + beat_f) * vec2(1.0, flash ? 1.0 : 0.0) * c_spoke;
+    vec2 seg = tone_layer(f_seg + beat_f, flash, acc_cut);
+    seg.y = mix(seg.y, seg.x, c_tip);
+    soft = mix(soft, seg, c_seg);
+    soft = mix(soft, tone_layer(max(f_under, HOOP_F * LEVEL * v) + beat_f, a_under, acc_cut), edge_cover(d_hoop));
 
     /* iskrzenie z wysokich jak w pozostałych animacjach */
     vec2  bshift  = floor(vec2(3.0, 5.0) * audio_high);
-    float acc_cut = ACC_FROM - 0.15 * audio_high;
 
     vec3 col = palette_bg;
     if (dither > 0.5) {
         if (f > bayer8(gl_FragCoord.xy + bshift))
             col = (accent || f >= acc_cut * LEVEL) ? palette_accent : palette_ink;
     } else {
-        col = palette_ramp(f, accent ? 1.0 : smoothstep(acc_cut * LEVEL, (acc_cut + ACC_SOFT) * LEVEL, f));
+        col = layer_color(soft);
     }
     fragColor = vec4(col, 1.0);
 }

@@ -12,6 +12,7 @@
  *
  * Uniformy: kontrakt flux-wall + audio_spectrogram/_head (engine.h);
  * `#pragma flux audio 1`.
+ * Krawędzie: brak kształtów, ciągły gradient z tekstury — bez edge_cover (tests/flux-wall-edges.sh).
  */
 #pragma flux audio 1
 precision highp float;

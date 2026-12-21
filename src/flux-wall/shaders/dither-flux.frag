@@ -12,6 +12,7 @@
  *   time            sekundy od startu
  *   palette_bg/ink/accent   trzy kolory rice'a (0..1)
  *   detail          0..1 — szczegółowość (bateria): liczba oktaw i prędkość
+ * Krawędzie: brak kształtów, ciągłe pole szumu — bez edge_cover (tests/flux-wall-edges.sh).
  */
 precision highp float;
 precision highp sampler2D;   /* domyślnie lowp — texelFetch z akumulatora/widma byłby zaokrąglany tam, gdzie sterownik honoruje precyzję (Mesa) */

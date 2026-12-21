@@ -8,6 +8,7 @@
  * co w przeglądzie form z 2026-09-07 (wariant „interferencja”), liczony na GPU.
  *
  * Uniformy: kontrakt flux-wall (resolution, time, palette_*, detail).
+ * Krawędzie: brak kształtów, ciągłe pole fal — bez edge_cover (tests/flux-wall-edges.sh).
  */
 precision highp float;
 precision highp sampler2D;   /* domyślnie lowp — texelFetch z akumulatora/widma byłby zaokrąglany tam, gdzie sterownik honoruje precyzję (Mesa) */

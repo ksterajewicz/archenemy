@@ -70,6 +70,23 @@ vec3 palette_ramp(float f, float acc) {
     return mix(palette_bg, lit, clamp(f, 0.0, 1.0));
 }
 
+/* Krawędź bez schodków w trybie gładkim: krycie kształtu z odległości `d` od
+ * jego brzegu w PIKSELACH (> 0 = wewnątrz). Połowa krycia wypada dokładnie na
+ * dawnej twardej krawędzi, więc kształt się nie zmienia, a przejście ma 1 px.
+ * Bez nadpróbkowania i dodatkowych przebiegów. Raster (dither = 1) tego nie
+ * używa — ma twarde krawędzie. Kopia 1:1 w każdym shaderze z ukośnymi albo
+ * okrągłymi krawędziami (tests/flux-wall-edges.sh). */
+float edge_cover(float d) { return clamp(d + 0.5, 0.0, 1.0); }
+
+/* Warstwa trybu gładkiego: (ton, ton · akcent) — akcent wprost albo z progu `cut`
+ * (część LEVEL). Kolor palety jest liniowy w tej parze, więc warstwy miesza się
+ * jako vec2, a paletę liczy raz na piksel (layer_color). */
+vec2 tone_layer(float f, bool accent, float cut) {
+    f = min(f, 1.0);
+    return vec2(f, accent ? f : f * smoothstep(cut * LEVEL, (cut + ACC_SOFT) * LEVEL, f));
+}
+vec3 layer_color(vec2 t) { return palette_ramp(t.x, t.y / max(t.x, 1e-5)); }
+
 /* hash pikselowy do iskrzenia (zmienia się ~20 razy na sekundę) */
 float hash_px(vec2 px, float t) {
     vec3 q = fract(vec3(px, t) * vec3(0.1031, 0.1030, 0.0973));
@@ -82,6 +99,7 @@ void main() {
     vec2  c = (gl_FragCoord.xy / resolution) * 2.0 - 1.0;
     c.x *= resolution.x / resolution.y;
     float r = length(c);
+    float px = 2.0 / resolution.y;                   /* piksel w tych jednostkach */
 
     /* 1. pierścienie z akumulatora; wzmocnienie promieniowe ~r wyrównuje gęstość
      *    cząstek 1/r: przy źródle pierścień nie zalewa środka, przy krawędzi
@@ -96,8 +114,10 @@ void main() {
     float breath = 0.85 + 0.15 * sin(time * 1.1);
     float halo = HALO * LEVEL * breath * exp(-(r - SRC_R) / HALO_LEN);
     f = max(f, halo);
+    float f_ring = f;                                /* tło tarczki: pierścienie i poświata */
+    float f_src  = LEVEL * (0.30 + 0.30 * audio_bass);
     if (r < SRC_R) {
-        f = LEVEL * (0.30 + 0.30 * audio_bass);
+        f = f_src;
         if (r > SRC_R - SRC_EDGE) { f = LEVEL; accent = true; }
     }
 
@@ -107,16 +127,20 @@ void main() {
     bool  spark   = r > SRC_R && f > halo + 0.02
                  && hash_px(gl_FragCoord.xy, floor(time * 20.0)) < SPARK * audio_high;
 
-    /* gładko: zamiast pojedynczych iskier — cały pierścień lekko w stronę akcentu */
-    float acc = accent ? 1.0 : smoothstep(acc_cut * LEVEL, (acc_cut + ACC_SOFT) * LEVEL, f);
-    if (r > SRC_R && f > halo + 0.02) acc = max(acc, SPARK * audio_high);
+    /* gładko: zamiast pojedynczych iskier — cały pierścień lekko w stronę akcentu;
+     * tarczka i jej obrys nałożone kryciem krawędzi */
+    float acc = smoothstep(acc_cut * LEVEL, (acc_cut + ACC_SOFT) * LEVEL, f_ring);
+    if (f_ring > halo + 0.02) acc = max(acc, SPARK * audio_high);
+    vec2 disc = mix(tone_layer(f_src, false, acc_cut), vec2(LEVEL),
+                    edge_cover((r - (SRC_R - SRC_EDGE)) / px));
+    vec2 soft = mix(f_ring * vec2(1.0, acc), disc, edge_cover((SRC_R - r) / px));
 
     vec3 col = palette_bg;
     if (dither > 0.5) {
         if (f > bayer8(gl_FragCoord.xy + bshift))
             col = (accent || spark || f >= acc_cut * LEVEL) ? palette_accent : palette_ink;
     } else {
-        col = palette_ramp(f, acc);
+        col = layer_color(soft);
     }
     fragColor = vec4(col, 1.0);
 }

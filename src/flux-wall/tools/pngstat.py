@@ -25,6 +25,10 @@ Kod 0 = obie połowy niezerowe i w proporcji tol..1/tol (domyślnie 0.5).
       symulacji (tests/flux-wall-rate.sh) — obraz nie ma zależeć od Hz
       monitora. Łapie grube różnice (2× jaśniej, ślady 2× krótsze/dłuższe),
       nie zastępuje obejrzenia animacji.
+  pngstat.py steps <klatka.png>         ile krawędzi w wierszach klatki ma
+      SCHODEK: cała zmiana jasności (±10 %) wypada między dwoma sąsiednimi
+      pikselami. Krawędź złożona kryciem ma po drodze piksel pośredni, twarda
+      nie. Sama liczba; porównuj tę samą klatkę (tests/flux-wall-edges.sh).
 """
 import struct
 import sys
@@ -82,7 +86,27 @@ def mean_luma(path):
     return sum(lum) / n, sum(1 for v in lum if v > lo + 8) / n
 
 
+def hard_steps(path):
+    W, H, bpp, px = read_png(path)
+    ch = min(bpp, 3)
+    n = 0
+    for y in range(H):
+        row = px[y * W * bpp:(y + 1) * W * bpp]
+        lum = [sum(row[i:i + ch]) / ch for i in range(0, W * bpp, bpp)]
+        for x in range(1, W - 2):
+            jump = abs(lum[x + 1] - lum[x])
+            if jump < 13 or jump < abs(lum[x] - lum[x - 1]) or jump <= abs(lum[x + 2] - lum[x + 1]):
+                continue
+            span = abs(lum[x + 2] - lum[x - 1])     # cała zmiana w otoczeniu krawędzi
+            if span >= 30 and 0.9 * span <= jump <= 1.1 * span:
+                n += 1
+    return n
+
+
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == 'steps':
+        print(hard_steps(sys.argv[2]))
+        return 0
     if len(sys.argv) >= 3 and sys.argv[1] == 'mean':
         m, lit = mean_luma(sys.argv[2])
         print(f'srednia {m:.2f}, zapalone {lit * 100:.1f}%')

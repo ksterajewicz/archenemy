@@ -9,6 +9,7 @@
  *
  * Uniformy: kontrakt flux-wall (resolution, time, palette_*, detail)
  *           + accum (sampler2D), gain — tryb cząstkowy (engine.h).
+ * Krawędzie: punkty 1 px z akumulatora w pełnej rozdzielczości — bez edge_cover (tests/flux-wall-edges.sh).
  */
 precision highp float;
 precision highp sampler2D;   /* domyślnie lowp — texelFetch z akumulatora/widma byłby zaokrąglany tam, gdzie sterownik honoruje precyzję (Mesa) */

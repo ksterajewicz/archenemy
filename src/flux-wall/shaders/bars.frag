@@ -26,6 +26,7 @@
  *
  * Uniformy: kontrakt flux-wall + accum/gain + audio_* (engine.h).
  * Stałe układu muszą być 1:1 z bars.update.glsl.
+ * Krawędzie: pionowe i poziome, w całych pikselach — bez edge_cover (tests/flux-wall-edges.sh).
  */
 precision highp float;
 precision highp int;         /* hash h2 na uint32 — mediump zgubiłby bity */

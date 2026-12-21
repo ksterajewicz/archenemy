@@ -75,6 +75,23 @@ vec3 palette_ramp(float f, float acc) {
     return mix(palette_bg, lit, clamp(f, 0.0, 1.0));
 }
 
+/* Krawędź bez schodków w trybie gładkim: krycie kształtu z odległości `d` od
+ * jego brzegu w PIKSELACH (> 0 = wewnątrz). Połowa krycia wypada dokładnie na
+ * dawnej twardej krawędzi, więc kształt się nie zmienia, a przejście ma 1 px.
+ * Bez nadpróbkowania i dodatkowych przebiegów. Raster (dither = 1) tego nie
+ * używa — ma twarde krawędzie. Kopia 1:1 w każdym shaderze z ukośnymi albo
+ * okrągłymi krawędziami (tests/flux-wall-edges.sh). */
+float edge_cover(float d) { return clamp(d + 0.5, 0.0, 1.0); }
+
+/* Warstwa trybu gładkiego: (ton, ton · akcent) — akcent wprost albo z progu `cut`
+ * (część LEVEL). Kolor palety jest liniowy w tej parze, więc warstwy miesza się
+ * jako vec2, a paletę liczy raz na piksel (layer_color). */
+vec2 tone_layer(float f, bool accent, float cut) {
+    f = min(f, 1.0);
+    return vec2(f, accent ? f : f * smoothstep(cut * LEVEL, (cut + ACC_SOFT) * LEVEL, f));
+}
+vec3 layer_color(vec2 t) { return palette_ramp(t.x, t.y / max(t.x, 1e-5)); }
+
 float spectrum(int bin) {
     bin = clamp(bin, 0, 31);
     return texelFetch(audio_spectrum, ivec2(bin, 0), 0).r;
@@ -86,12 +103,15 @@ void main() {
     c.x *= resolution.x / resolution.y;
     float r   = length(c);
     float ang = atan(c.x, c.y);                      /* 0 u góry, rośnie zgodnie z ruchem wskazówek */
+    float px  = 2.0 / resolution.y;                  /* piksel w tych jednostkach */
+    float acc_cut = ACC_FROM - 0.15 * audio_high;    /* iskrzenie z wysokich obniża próg akcentu */
 
     /* 1. pył z akumulatora */
     float a = texelFetch(accum, ivec2(gl_FragCoord.xy), 0).r;
     float f = log(1.0 + a * gain) / log(1.0 + gain);
     f = pow(clamp(f, 0.0, 1.0), GAMMA) * LEVEL;
     bool accent = false;
+    vec2 soft = tone_layer(f, false, acc_cut);       /* tryb gładki: warstwy składane kryciem krawędzi */
 
     /* 2. słupki widma — lustro: |ang| od góry (bas) do dołu (wysokie) */
     float R = ORB_R * (1.0 + ORB_BR * audio_bass);
@@ -102,33 +122,47 @@ void main() {
     float within = fract(slot);
     float lvl = mix(spectrum(bin), spectrum(bin + 1), 0.0);   /* dyskretne słupki jak w NCS */
     float h = BAR_BASE + BAR_MAX * lvl;
-    bool in_bar = abs(within - 0.5) < 0.5 * BAR_FILL && r > R + BAR_GAP && r < R + BAR_GAP + h;
-    if (in_bar) {
-        float t = (r - R - BAR_GAP) / h;             /* 0 przy tarczy, 1 na końcu */
-        f = LEVEL * (0.55 + 0.45 * t);
-        accent = t > 0.82;                           /* końcówka w akcencie */
+    float d_side = (0.5 * BAR_FILL - abs(within - 0.5)) * (3.14159265 / 32.0) * r;   /* do boku słupka, po łuku */
+    float d_bar  = min(d_side, min(r - (R + BAR_GAP), R + BAR_GAP + h - r)) / px;    /* px od brzegu, > 0 = w słupku */
+    if (d_bar > -0.5) {
+        float t = clamp((r - R - BAR_GAP) / h, 0.0, 1.0);   /* 0 przy tarczy, 1 na końcu */
+        float fb = LEVEL * (0.55 + 0.45 * t);
+        bool  ab = t > 0.82;                         /* końcówka w akcencie */
+        soft = mix(soft, tone_layer(fb, ab, acc_cut), edge_cover(d_bar));
+        if (d_bar > 0.0) { f = fb; accent = ab; }
     }
 
     /* 3. tarcza: obrys w akcencie, wnętrze z gradientem; pierścień uderzenia */
     float edge = 0.012;
-    if (r < R) {
-        float t = r / R;
-        f = LEVEL * (0.35 + 0.35 * t * t + 0.25 * audio_bass);
-        if (r > R - edge) { f = LEVEL; accent = true; }
+    float d_disc = (R - r) / px;
+    if (d_disc > -0.5) {
+        float t = min(r / R, 1.0);
+        float fd = LEVEL * (0.35 + 0.35 * t * t + 0.25 * audio_bass);
+        vec2  inner = tone_layer(fd, d_disc > 0.0 && accent, acc_cut);
+        vec2  rim   = vec2(LEVEL);
+        soft = mix(soft, mix(inner, rim, edge_cover((r - (R - edge)) / px)), edge_cover(d_disc));
+        if (r < R) {
+            f = fd;
+            if (r > R - edge) { f = LEVEL; accent = true; }
+        }
     }
     float ring_r = R + BAR_GAP + BAR_MAX * (1.0 - audio_beat) * 1.2;   /* rozchodzi się, gdy beat gaśnie */
-    if (audio_beat > 0.02 && abs(r - ring_r) < 0.006) { f = LEVEL * audio_beat; accent = accent || audio_beat > 0.5; }
+    float d_ring = (0.006 - abs(r - ring_r)) / px;
+    if (audio_beat > 0.02 && d_ring > -0.5) {
+        bool ar = accent || audio_beat > 0.5;
+        soft = mix(soft, tone_layer(LEVEL * audio_beat, ar, acc_cut), edge_cover(d_ring));
+        if (d_ring > 0.0) { f = LEVEL * audio_beat; accent = ar; }
+    }
 
     /* iskrzenie z wysokich jak w pozostałych animacjach */
     vec2  bshift  = floor(vec2(3.0, 5.0) * audio_high);
-    float acc_cut = ACC_FROM - 0.15 * audio_high;
 
     vec3 col = palette_bg;
     if (dither > 0.5) {
         if (f > bayer8(gl_FragCoord.xy + bshift))
             col = (accent || f >= acc_cut * LEVEL) ? palette_accent : palette_ink;
     } else {
-        col = palette_ramp(f, accent ? 1.0 : smoothstep(acc_cut * LEVEL, (acc_cut + ACC_SOFT) * LEVEL, f));
+        col = layer_color(soft);
     }
     fragColor = vec4(col, 1.0);
 }

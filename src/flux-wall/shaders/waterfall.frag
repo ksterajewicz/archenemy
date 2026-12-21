@@ -21,6 +21,7 @@
  * lekko unosi próg akcentu. W ciszy: prawie pusty, ciemny wodospad z szumem tła.
  *
  * Uniformy: kontrakt flux-wall + accum/gain + audio_* (engine.h).
+ * Krawędzie: pionowe i poziome, w całych pikselach — bez edge_cover (tests/flux-wall-edges.sh).
  */
 precision highp float;
 precision highp sampler2D;   /* domyślnie lowp — texelFetch z akumulatora/widma byłby zaokrąglany tam, gdzie sterownik honoruje precyzję (Mesa) */

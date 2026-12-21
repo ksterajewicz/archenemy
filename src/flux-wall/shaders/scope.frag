@@ -74,6 +74,18 @@ vec3 palette_ramp(float f, float acc) {
     return mix(palette_bg, lit, clamp(f, 0.0, 1.0));
 }
 
+/* Krawędź bez schodków w trybie gładkim: krycie kształtu z odległości `d` od
+ * jego brzegu w PIKSELACH (> 0 = wewnątrz). Połowa krycia wypada dokładnie na
+ * dawnej twardej krawędzi, więc kształt się nie zmienia, a przejście ma 1 px.
+ * Bez nadpróbkowania i dodatkowych przebiegów. Raster (dither = 1) tego nie
+ * używa — ma twarde krawędzie. Kopia 1:1 w każdym shaderze z ukośnymi albo
+ * okrągłymi krawędziami (tests/flux-wall-edges.sh). */
+float edge_cover(float d) { return clamp(d + 0.5, 0.0, 1.0); }
+
+/* Warstwy trybu gładkiego miesza się jako (ton, ton · akcent) — kolor palety jest
+ * liniowy w tej parze, więc paletę liczy się raz na piksel. */
+vec3 layer_color(vec2 t) { return palette_ramp(t.x, t.y / max(t.x, 1e-5)); }
+
 /* próbka mono i (L+R)/2 → y śladu w pikselach */
 float trace_y(int i, float g) {
     vec2 s = texelFetch(audio_wave, ivec2(clamp(i, 0, WAVE_N - 1), 0), 0).rg;
@@ -115,19 +127,22 @@ void main() {
     }
     float core = CORE_PX * (1.0 + 1.2 * audio_bass + 0.6 * audio_beat);
     float glow = GLOW_PX * (1.0 + 0.8 * audio_level);
-    if (d < core) {
-        f = LEVEL * (0.85 + 0.15 * audio_beat);
-        accent = true;
-        acc = 1.0;
-    } else if (d < core + glow) {
-        float t = (d - core) / glow;                       /* 0 przy rdzeniu, 1 na brzegu */
+    float f_core = LEVEL * (0.85 + 0.15 * audio_beat);
+    float f_grid = f;
+    if (d < core + glow) {
+        float t = max((d - core) / glow, 0.0);             /* 0 przy rdzeniu, 1 na brzegu */
         float gl = (1.0 - t) * (1.0 - t) * (0.30 + 0.45 * audio_level + 0.25 * audio_beat);
         f = max(f, LEVEL * gl);
         acc = 1.0 - smoothstep(0.0, 0.25, t);              /* akcent rdzenia przechodzi w poświatę */
     }
+    float f_soft = f;                                      /* tryb gładki: tło pod rdzeniem (podziałka + poświata) */
+    if (d < core) { f = f_core; accent = true; }
 
     /* 3. uderzenie: cała podziałka jaśnieje na moment */
-    if (audio_beat > 0.02 && !accent) f = max(f, f * (1.0 + 0.6 * audio_beat));
+    if (audio_beat > 0.02) {
+        if (!accent) f = max(f, f * (1.0 + 0.6 * audio_beat));
+        f_soft *= 1.0 + 0.6 * audio_beat;
+    }
 
     /* iskrzenie z wysokich — jak w pozostałych animacjach */
     vec2 bshift = floor(vec2(3.0, 5.0) * audio_high);
@@ -136,7 +151,7 @@ void main() {
         if (f > bayer8(px + bshift))
             col = accent ? palette_accent : palette_ink;
     } else {
-        col = palette_ramp(f, acc);
+        col = layer_color(mix(f_soft * vec2(1.0, acc), vec2(f_core), edge_cover(core - d)));
     }
     fragColor = vec4(col, 1.0);
 }

@@ -203,6 +203,18 @@ Rules that follow directly from the table:
   new shader, and don't encode the look in the name (`dither-*` names stay
   only because renaming would break saved `Super+W` choices).
   `bash tests/flux-wall-dither.sh` checks both the wrapper and every shader.
+- **flux-wall: slanted and round edges go through `edge_cover`, never a bare
+  comparison.** Owner's report 2026-11-24: "sometimes blurry, in every rice".
+  The buffer was 1:1 with the screen; the picture looked low-resolution
+  because `r < R` puts a pixel either in or out of a shape (stairs). In the
+  smooth mode (`dither` = 0) blend the shape by
+  `edge_cover(distance to its edge in pixels)`; the raster branch keeps the
+  hard comparison and stays byte-identical. The one-line definition is copied
+  verbatim into every shader that needs it; any other shader states why not
+  in its header (`Krawędzie: <reason>`). No supersampling and no extra pass —
+  the wallpaper runs on battery. `bash tests/flux-wall-edges.sh` finds every
+  shader by itself and, after `make -C src/flux-wall tools`, compares it with
+  a hard-edged copy.
 - **flux-wall: "running" means the first frame reached the screen.** A
   live process proves nothing: the shader compiles and the EGL surface is
   created only at the first configure, so exit code 3 arrives after the
