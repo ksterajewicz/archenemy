@@ -1515,6 +1515,22 @@ int main(void) {
         CHECK(!frac && w == 3840 && h == 2160, "bez viewportu skala ułamkowa nieużyta → całkowita 2");
         frac = flux_buffer_size(1920, 1080, 1, 0, true, &w, &h);
         CHECK(!frac && w == 1920 && h == 1080, "viewport, ale skala ułamkowa nieznana (0) → całkowita 1");
+        CHECK(flux_buffer_native(1920, 1080, 1920, 1080, 0) && flux_buffer_native(2561, 1440, 2560, 1440, 0) &&
+              flux_buffer_native(2559, 1599, 2560, 1600, 0),
+              "bufor = tryb monitora (± 1 px z zaokrąglenia skali) → 1:1");
+        CHECK(!flux_buffer_native(2048, 1280, 2560, 1600, 0) && !flux_buffer_native(3840, 2160, 2560, 1440, 0) &&
+              !flux_buffer_native(1920, 1082, 1920, 1080, 0) && !flux_buffer_native(1918, 1080, 1920, 1080, 0),
+              "bufor mniejszy, większy albo różny o 2 px w jednym boku → skalowany");
+        CHECK(flux_buffer_native(1080, 1920, 1920, 1080, 1) && flux_buffer_native(1080, 1920, 1920, 1080, 7) &&
+              flux_buffer_native(1920, 1080, 1920, 1080, 2) && !flux_buffer_native(1920, 1080, 1920, 1080, 3),
+              "obrót o 90/270 zamienia boki trybu, o 180 nie");
+        char note[96];
+        CHECK(strcmp(flux_buffer_note(note, sizeof note, 2400, 1350, 2400, 1350, 0), "bufor 2400x1350 1:1 z trybem 2400x1350") == 0,
+              "log -v: 1:1");
+        CHECK(strcmp(flux_buffer_note(note, sizeof note, 2048, 1280, 2560, 1600, 0), "bufor 2048x1280 SKALOWANY do trybu 2560x1600") == 0,
+              "log -v: skalowany");
+        CHECK(strcmp(flux_buffer_note(note, sizeof note, 1920, 1080, 0, 0, 0), "bufor 1920x1080, tryb monitora nieznany") == 0,
+              "log -v: kompozytor nie podał trybu");
         CHECK(flux_output_scale(2) == 2 && flux_output_scale(0) == 1 && flux_output_scale(-3) == 1,
               "wl_output.scale niedodatnia → 1");
         CHECK(flux_bind_version(3, 4) == 3 && flux_bind_version(4, 4) == 4 && flux_bind_version(6, 4) == 4,

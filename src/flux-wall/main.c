@@ -95,6 +95,8 @@ struct output {
     char name[64];
     int32_t scale;
     int32_t refresh_mhz;         /* odświeżanie bieżącego trybu z wl_output.mode (mHz); 0 = nieznane */
+    int32_t mode_w, mode_h;      /* rozmiar bieżącego trybu (piksele panelu, przed obrotem); 0 = nieznany */
+    int32_t transform;           /* wl_output.geometry: obrót monitora (nieparzysty = 90/270) */
     struct wl_surface *surface;
     struct zwlr_layer_surface_v1 *layer_surface;
     struct wl_egl_window *egl_window;
@@ -422,8 +424,11 @@ static void render_output(struct output *o) {
             char sim[64] = "";
             if (flux_engine_is_particle(s->engine))
                 snprintf(sim, sizeof sim, ", symulacja %.1f kroków/s", flux_target_sim_rate(o->target));
-            logv(s, "%s: %.1f kl/s (monitor %.2f Hz%s), %.2f ms/klatkę (CPU), dźwięk: %s", o->name, fps,
-                 o->refresh_mhz / 1000.0, sim, ms, snd);
+            char buf[96];
+            logv(s, "%s: %.1f kl/s (monitor %.2f Hz%s), %.2f ms/klatkę (CPU), %s, detail %.2f, dźwięk: %s", o->name, fps,
+                 o->refresh_mhz / 1000.0, sim, ms,
+                 flux_buffer_note(buf, sizeof buf, o->width, o->height, o->mode_w, o->mode_h, o->transform),
+                 s->detail_current, snd);
         }
     }
 }
@@ -688,15 +693,20 @@ static void output_apply_rate(struct output *o) {
 
 static void out_geometry(void *d, struct wl_output *w, int32_t x, int32_t y, int32_t pw, int32_t ph,
                          int32_t sub, const char *make, const char *model, int32_t tr) {
-    (void)d; (void)w; (void)x; (void)y; (void)pw; (void)ph; (void)sub; (void)make; (void)model; (void)tr;
+    (void)w; (void)x; (void)y; (void)pw; (void)ph; (void)sub; (void)make; (void)model;
+    struct output *o = d;
+    o->transform = tr;
 }
 /* Rytm animacji = odświeżanie ustawione dla TEGO monitora (bieżący tryb).
  * Przychodzi także po zmianie trybu w trakcie sesji — nowe tempo symulacji
- * ustawia output_apply_rate po `done`. */
+ * ustawia output_apply_rate po `done`. Rozmiar trybu służy tylko logowi -v
+ * (flux_buffer_note: czy bufor jest 1:1). */
 static void out_mode(void *data, struct wl_output *w, uint32_t flags, int32_t mw, int32_t mh, int32_t refresh) {
-    (void)w; (void)mw; (void)mh;
+    (void)w;
     struct output *o = data;
-    if (flags & WL_OUTPUT_MODE_CURRENT) o->refresh_mhz = refresh;
+    if (!(flags & WL_OUTPUT_MODE_CURRENT)) return;
+    o->refresh_mhz = refresh;
+    o->mode_w = mw; o->mode_h = mh;
 }
 static void out_done(void *data, struct wl_output *w) {
     (void)w;

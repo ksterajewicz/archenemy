@@ -14,6 +14,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 /* ── rozmiar bufora ───────────────────────────────────────────────────────── */
@@ -34,6 +35,30 @@ static inline bool flux_buffer_size(int32_t logical_w, int32_t logical_h, int32_
     *pw = logical_w * scale;
     *ph = logical_h * scale;
     return false;
+}
+
+/* Czy bufor trafia na ekran piksel w piksel: rozmiar bufora = bieżący tryb
+ * monitora (wl_output.mode). Tryb jest zawsze w układzie panelu, więc przy
+ * obrocie o 90/270 stopni (`transform` nieparzysty: 1, 3, 5, 7) boki się
+ * zamieniają. Tolerancja 1 px na bok: rozmiar logiczny jest całkowity, więc
+ * logiczny × skala ułamkowa bywa o piksel obok (1707 × 1.5 = 2561). */
+static inline bool flux_buffer_native(int32_t pw, int32_t ph, int32_t mode_w, int32_t mode_h, int32_t transform) {
+    if (transform & 1) { int32_t t = mode_w; mode_w = mode_h; mode_h = t; }
+    int32_t dw = pw - mode_w, dh = ph - mode_h;
+    return dw >= -1 && dw <= 1 && dh >= -1 && dh <= 1;
+}
+
+/* Opis do logu `-v`: czy rozmazanie bierze się ze skalowania bufora
+ * (zgłoszenie właściciela 2026-11-24). Zwraca `out`. */
+static inline const char *flux_buffer_note(char *out, size_t len, int32_t pw, int32_t ph,
+                                           int32_t mode_w, int32_t mode_h, int32_t transform) {
+    if (mode_w <= 0 || mode_h <= 0)
+        snprintf(out, len, "bufor %dx%d, tryb monitora nieznany", (int)pw, (int)ph);
+    else if (flux_buffer_native(pw, ph, mode_w, mode_h, transform))
+        snprintf(out, len, "bufor %dx%d 1:1 z trybem %dx%d", (int)pw, (int)ph, (int)mode_w, (int)mode_h);
+    else
+        snprintf(out, len, "bufor %dx%d SKALOWANY do trybu %dx%d", (int)pw, (int)ph, (int)mode_w, (int)mode_h);
+    return out;
 }
 
 /* Skala całkowita z wl_output.scale: niedodatnia (błędny kompozytor) = 1. */
